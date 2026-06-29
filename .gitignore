@@ -1,0 +1,9 @@
+﻿# Skills - 不推送到远程
+.claude/skills/
+.codex/skills/
+skills/
+
+# 其他常见忽略项
+node_modules/
+.DS_Store
+*.log
