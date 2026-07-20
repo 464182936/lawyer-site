@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>拳皇97 - KING OF FIGHTERS '97</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background-color: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        #gameCanvas {
+            image-rendering: pixelated;
+            image-rendering: crisp-edges;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+    <script>
+    // ==================== Scene Base Class ====================
+    class Scene {
+        constructor(game) {
+            this.game = game;
+        }
+        init() {}
+        update(dt) {}
+        render(ctx) {}
+    }
+
+    // ==================== MenuScene ====================
+    class MenuScene extends Scene {
+        constructor(game) {
+            super(game);
+            this.selectedIndex = 0;
+            this.options = ['单人对战', '本地双人', '练习模式'];
+            this.titleAlpha = 0;
+            this.titleFadeIn = true;
+            this.titleComplete = false;
+            this.blinkTimer = 0;
+            this.showCursor = true;
+        }
+
+        init() {
+            this.selectedIndex = 0;
+            this.titleAlpha = 0;
+            this.titleFadeIn = true;
+            this.titleComplete = false;
+            this.blinkTimer = 0;
+            this.showCursor = true;
+        }
+
+        update(dt) {
+            // Title fade-in animation
+            if (!this.titleComplete) {
+                if (this.titleFadeIn) {
+                    this.titleAlpha += dt * 2;
+                    if (this.titleAlpha >= 1) {
+                        this.titleAlpha = 1;
+                        this.titleComplete = true;
+                    }
+                }
+            }
+
+            // Blinking cursor timer
+            this.blinkTimer += dt;
+            if (this.blinkTimer >= 0.5) {
+                this.blinkTimer = 0;
+                this.showCursor = !this.showCursor;
+            }
+
+            // Menu navigation
+            if (this.game.keysPressed['ArrowUp']) {
+                this.selectedIndex = (this.selectedIndex - 1 + this.options.length) % this.options.length;
+                this.game.keysPressed['ArrowUp'] = false;
+            }
+            if (this.game.keysPressed['ArrowDown']) {
+                this.selectedIndex = (this.selectedIndex + 1) % this.options.length;
+                this.game.keysPressed['ArrowDown'] = false;
+            }
+            if (this.game.keysPressed['Enter']) {
+                console.log('选择:', this.options[this.selectedIndex]);
+                this.game.keysPressed['Enter'] = false;
+            }
+        }
+
+        render(ctx) {
+            const w = this.game.width;
+            const h = this.game.height;
+
+            // Gradient background (dark blue to black)
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
+            bgGrad.addColorStop(0, '#0a0a2e');
+            bgGrad.addColorStop(0.5, '#0d0d1a');
+            bgGrad.addColorStop(1, '#000000');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            // Decorative lines
+            ctx.strokeStyle = 'rgba(255, 215, 0, 0.1)';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < 8; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, h * 0.15 + i * 3);
+                ctx.lineTo(w, h * 0.15 + i * 3);
+                ctx.stroke();
+            }
+
+            // Title "拳皇97"
+            ctx.save();
+            ctx.globalAlpha = this.titleAlpha;
+            ctx.fillStyle = '#FFD700';
+            ctx.font = 'bold 72px "Microsoft YaHei", "PingFang SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = '#FFD700';
+            ctx.shadowBlur = 20;
+            ctx.fillText('拳皇97', w / 2, h * 0.25);
+            ctx.restore();
+
+            // Subtitle "KING OF FIGHTERS '97"
+            ctx.save();
+            ctx.globalAlpha = this.titleAlpha;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '24px "Arial", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText("KING OF FIGHTERS '97", w / 2, h * 0.35);
+            ctx.restore();
+
+            // Decorative line under title
+            ctx.save();
+            ctx.globalAlpha = this.titleAlpha;
+            ctx.strokeStyle = '#FFD700';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.3, h * 0.40);
+            ctx.lineTo(w * 0.7, h * 0.40);
+            ctx.stroke();
+            ctx.restore();
+
+            // Menu options
+            const menuStartY = h * 0.50;
+            const menuSpacing = 50;
+            for (let i = 0; i < this.options.length; i++) {
+                const y = menuStartY + i * menuSpacing;
+                const isSelected = (i === this.selectedIndex);
+
+                ctx.save();
+                if (isSelected) {
+                    // Selected item: yellow with glow
+                    ctx.fillStyle = '#FFD700';
+                    ctx.shadowColor = '#FFD700';
+                    ctx.shadowBlur = 15;
+                    ctx.font = 'bold 32px "Microsoft YaHei", "PingFang SC", sans-serif';
+
+                    // Selection indicator (arrow)
+                    if (this.showCursor) {
+                        ctx.fillText('▶', w / 2 - 120, y);
+                    }
+                } else {
+                    // Non-selected item: white
+                    ctx.fillStyle = '#AAAAAA';
+                    ctx.font = '28px "Microsoft YaHei", "PingFang SC", sans-serif';
+                }
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(this.options[i], w / 2, y);
+                ctx.restore();
+            }
+
+            // Control hints at bottom
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.font = '16px "Microsoft YaHei", "PingFang SC", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText('↑↓ 选择    Enter 确认', w / 2, h * 0.92);
+            ctx.restore();
+
+            // Version info
+            ctx.save();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.font = '12px Arial, sans-serif';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'bottom';
+            ctx.fillText('v0.1.0', w - 20, h - 10);
+            ctx.restore();
+        }
+    }
+
+    // ==================== Game Class ====================
+    class Game {
+        constructor(canvas) {
+            this.canvas = canvas;
+            this.ctx = canvas.getContext('2d');
+            this.width = canvas.width;
+            this.height = canvas.height;
+
+            this.scene = null;
+            this.lastTime = 0;
+            this.fps = 60;
+            this.frameTime = 1000 / this.fps;
+            this.accumulator = 0;
+            this.running = false;
+
+            // Key input state
+            this.keysPressed = {};
+            this._setupInput();
+        }
+
+        _setupInput() {
+            document.addEventListener('keydown', (e) => {
+                e.preventDefault();
+                this.keysPressed[e.key] = true;
+            });
+            document.addEventListener('keyup', (e) => {
+                e.preventDefault();
+                this.keysPressed[e.key] = false;
+            });
+        }
+
+        setScene(scene) {
+            this.scene = scene;
+            if (this.scene && typeof this.scene.init === 'function') {
+                this.scene.init();
+            }
+        }
+
+        start() {
+            this.running = true;
+            this.lastTime = performance.now();
+            requestAnimationFrame((t) => this.loop(t));
+        }
+
+        loop(currentTime) {
+            if (!this.running) return;
+
+            const deltaTime = currentTime - this.lastTime;
+            this.lastTime = currentTime;
+            this.accumulator += deltaTime;
+
+            // Fixed timestep updates
+            while (this.accumulator >= this.frameTime) {
+                this.update(this.frameTime / 1000);
+                this.accumulator -= this.frameTime;
+            }
+
+            this.render();
+            requestAnimationFrame((t) => this.loop(t));
+        }
+
+        update(dt) {
+            if (this.scene) {
+                this.scene.update(dt);
+            }
+        }
+
+        render() {
+            this.ctx.clearRect(0, 0, this.width, this.height);
+            if (this.scene) {
+                this.scene.render(this.ctx);
+            }
+        }
+    }
+
+    // ==================== Game Initialization ====================
+    const canvas = document.getElementById('gameCanvas');
+    const game = new Game(canvas);
+    const menuScene = new MenuScene(game);
+    game.setScene(menuScene);
+    game.start();
+    </script>
+</body>
+</html>
