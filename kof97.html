@@ -30,6 +30,98 @@
     <canvas id="gameCanvas" width="800" height="600"></canvas>
 
     <script>
+    // ==================== Input Manager ====================
+    class InputManager {
+        constructor() {
+            this.keys = {};
+            this.buffer = [];
+            this.bufferSize = 10;
+            this.bufferDuration = 500; // ms
+
+            this.commandPatterns = {
+                hadouken: ['down', 'down-right', 'right'],
+                shoryuken: ['right', 'down', 'down-right'],
+                superMove: ['down', 'down-right', 'right', 'down', 'down-right', 'right']
+            };
+
+            document.addEventListener('keydown', (e) => this.onKeyDown(e));
+            document.addEventListener('keyup', (e) => this.onKeyUp(e));
+        }
+
+        onKeyDown(e) {
+            e.preventDefault();
+            this.keys[e.code] = true;
+            this.addToBuffer(e.code);
+        }
+
+        onKeyUp(e) {
+            e.preventDefault();
+            this.keys[e.code] = false;
+        }
+
+        addToBuffer(code) {
+            const now = performance.now();
+            const direction = this.codeToDirection(code);
+            if (direction) {
+                this.buffer.push({ direction, time: now });
+                this.buffer = this.buffer.filter(item => now - item.time < this.bufferDuration);
+                if (this.buffer.length > this.bufferSize) {
+                    this.buffer.shift();
+                }
+            }
+        }
+
+        codeToDirection(code) {
+            const map = {
+                'ArrowUp': 'up', 'ArrowDown': 'down',
+                'ArrowLeft': 'left', 'ArrowRight': 'right',
+                'KeyW': 'up', 'KeyS': 'down',
+                'KeyA': 'left', 'KeyD': 'right'
+            };
+            return map[code] || null;
+        }
+
+        getDirection() {
+            let dir = { x: 0, y: 0 };
+            if (this.keys['ArrowLeft'] || this.keys['KeyA']) dir.x = -1;
+            if (this.keys['ArrowRight'] || this.keys['KeyD']) dir.x = 1;
+            if (this.keys['ArrowUp'] || this.keys['KeyW']) dir.y = -1;
+            if (this.keys['ArrowDown'] || this.keys['KeyS']) dir.y = 1;
+            return dir;
+        }
+
+        isAttackPressed() {
+            return this.keys['KeyJ'] || this.keys['KeyK'] ||
+                   this.keys['KeyU'] || this.keys['KeyI'];
+        }
+
+        getAttackType() {
+            if (this.keys['KeyJ']) return 'light_punch';
+            if (this.keys['KeyK']) return 'light_kick';
+            if (this.keys['KeyU']) return 'heavy_punch';
+            if (this.keys['KeyI']) return 'heavy_kick';
+            return null;
+        }
+
+        checkCommand(commandName) {
+            const pattern = this.commandPatterns[commandName];
+            if (!pattern || this.buffer.length < pattern.length) return false;
+
+            const recent = this.buffer.slice(-pattern.length);
+            for (let i = 0; i < pattern.length; i++) {
+                if (recent[i].direction !== pattern[i]) return false;
+            }
+            return true;
+        }
+
+        isPressed(code) {
+            return !!this.keys[code];
+        }
+    }
+
+    // 全局输入管理器
+    const inputManager = new InputManager();
+
     // ==================== Scene Base Class ====================
     class Scene {
         constructor(game) {
@@ -82,17 +174,17 @@
             }
 
             // Menu navigation
-            if (this.game.keysPressed['ArrowUp']) {
+            if (inputManager.isPressed('ArrowUp')) {
                 this.selectedIndex = (this.selectedIndex - 1 + this.options.length) % this.options.length;
-                this.game.keysPressed['ArrowUp'] = false;
+                inputManager.keys['ArrowUp'] = false;
             }
-            if (this.game.keysPressed['ArrowDown']) {
+            if (inputManager.isPressed('ArrowDown')) {
                 this.selectedIndex = (this.selectedIndex + 1) % this.options.length;
-                this.game.keysPressed['ArrowDown'] = false;
+                inputManager.keys['ArrowDown'] = false;
             }
-            if (this.game.keysPressed['Enter']) {
+            if (inputManager.isPressed('Enter')) {
                 console.log('选择:', this.options[this.selectedIndex]);
-                this.game.keysPressed['Enter'] = false;
+                inputManager.keys['Enter'] = false;
             }
         }
 
@@ -160,18 +252,15 @@
 
                 ctx.save();
                 if (isSelected) {
-                    // Selected item: yellow with glow
                     ctx.fillStyle = '#FFD700';
                     ctx.shadowColor = '#FFD700';
                     ctx.shadowBlur = 15;
                     ctx.font = 'bold 32px "Microsoft YaHei", "PingFang SC", sans-serif';
 
-                    // Selection indicator (arrow)
                     if (this.showCursor) {
                         ctx.fillText('▶', w / 2 - 120, y);
                     }
                 } else {
-                    // Non-selected item: white
                     ctx.fillStyle = '#AAAAAA';
                     ctx.font = '28px "Microsoft YaHei", "PingFang SC", sans-serif';
                 }
@@ -215,21 +304,7 @@
             this.frameTime = 1000 / this.fps;
             this.accumulator = 0;
             this.running = false;
-
-            // Key input state
-            this.keysPressed = {};
-            this._setupInput();
-        }
-
-        _setupInput() {
-            document.addEventListener('keydown', (e) => {
-                e.preventDefault();
-                this.keysPressed[e.key] = true;
-            });
-            document.addEventListener('keyup', (e) => {
-                e.preventDefault();
-                this.keysPressed[e.key] = false;
-            });
+            this.paused = false;
         }
 
         setScene(scene) {
@@ -248,11 +323,16 @@
         loop(currentTime) {
             if (!this.running) return;
 
+            if (this.paused) {
+                this.renderPaused();
+                requestAnimationFrame((t) => this.loop(t));
+                return;
+            }
+
             const deltaTime = currentTime - this.lastTime;
             this.lastTime = currentTime;
             this.accumulator += deltaTime;
 
-            // Fixed timestep updates
             while (this.accumulator >= this.frameTime) {
                 this.update(this.frameTime / 1000);
                 this.accumulator -= this.frameTime;
@@ -274,6 +354,21 @@
                 this.scene.render(this.ctx);
             }
         }
+
+        togglePause() {
+            this.paused = !this.paused;
+        }
+
+        renderPaused() {
+            this.ctx.fillStyle = 'rgba(0,0,0,0.5)';
+            this.ctx.fillRect(0, 0, this.width, this.height);
+            this.ctx.fillStyle = '#fff';
+            this.ctx.font = 'bold 48px Arial';
+            this.ctx.textAlign = 'center';
+            this.ctx.fillText('PAUSED', this.width / 2, this.height / 2);
+            this.ctx.font = '24px Arial';
+            this.ctx.fillText('按 P 继续', this.width / 2, this.height / 2 + 40);
+        }
     }
 
     // ==================== Game Initialization ====================
@@ -282,6 +377,13 @@
     const menuScene = new MenuScene(game);
     game.setScene(menuScene);
     game.start();
+
+    // 暂停功能
+    document.addEventListener('keydown', (e) => {
+        if (e.code === 'KeyP') {
+            game.togglePause();
+        }
+    });
     </script>
 </body>
 </html>
