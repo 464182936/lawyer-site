@@ -5,12 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>拳皇97 - KING OF FIGHTERS '97</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
+        * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             background-color: #000;
             display: flex;
@@ -19,7 +14,6 @@
             min-height: 100vh;
             overflow: hidden;
         }
-
         #gameCanvas {
             image-rendering: pixelated;
             image-rendering: crisp-edges;
@@ -28,7 +22,6 @@
 </head>
 <body>
     <canvas id="gameCanvas" width="800" height="600"></canvas>
-
     <script>
     // ==================== Input Manager ====================
     class InputManager {
@@ -36,51 +29,30 @@
             this.keys = {};
             this.buffer = [];
             this.bufferSize = 10;
-            this.bufferDuration = 500; // ms
-
+            this.bufferDuration = 500;
             this.commandPatterns = {
                 hadouken: ['down', 'down-right', 'right'],
                 shoryuken: ['right', 'down', 'down-right'],
                 superMove: ['down', 'down-right', 'right', 'down', 'down-right', 'right']
             };
-
             document.addEventListener('keydown', (e) => this.onKeyDown(e));
             document.addEventListener('keyup', (e) => this.onKeyUp(e));
         }
-
-        onKeyDown(e) {
-            e.preventDefault();
-            this.keys[e.code] = true;
-            this.addToBuffer(e.code);
-        }
-
-        onKeyUp(e) {
-            e.preventDefault();
-            this.keys[e.code] = false;
-        }
-
+        onKeyDown(e) { e.preventDefault(); this.keys[e.code] = true; this.addToBuffer(e.code); }
+        onKeyUp(e) { e.preventDefault(); this.keys[e.code] = false; }
         addToBuffer(code) {
             const now = performance.now();
             const direction = this.codeToDirection(code);
             if (direction) {
                 this.buffer.push({ direction, time: now });
                 this.buffer = this.buffer.filter(item => now - item.time < this.bufferDuration);
-                if (this.buffer.length > this.bufferSize) {
-                    this.buffer.shift();
-                }
+                if (this.buffer.length > this.bufferSize) this.buffer.shift();
             }
         }
-
         codeToDirection(code) {
-            const map = {
-                'ArrowUp': 'up', 'ArrowDown': 'down',
-                'ArrowLeft': 'left', 'ArrowRight': 'right',
-                'KeyW': 'up', 'KeyS': 'down',
-                'KeyA': 'left', 'KeyD': 'right'
-            };
+            const map = { 'ArrowUp': 'up', 'ArrowDown': 'down', 'ArrowLeft': 'left', 'ArrowRight': 'right', 'KeyW': 'up', 'KeyS': 'down', 'KeyA': 'left', 'KeyD': 'right' };
             return map[code] || null;
         }
-
         getDirection() {
             let dir = { x: 0, y: 0 };
             if (this.keys['ArrowLeft'] || this.keys['KeyA']) dir.x = -1;
@@ -89,12 +61,6 @@
             if (this.keys['ArrowDown'] || this.keys['KeyS']) dir.y = 1;
             return dir;
         }
-
-        isAttackPressed() {
-            return this.keys['KeyJ'] || this.keys['KeyK'] ||
-                   this.keys['KeyU'] || this.keys['KeyI'];
-        }
-
         getAttackType() {
             if (this.keys['KeyJ']) return 'light_punch';
             if (this.keys['KeyK']) return 'light_kick';
@@ -102,35 +68,118 @@
             if (this.keys['KeyI']) return 'heavy_kick';
             return null;
         }
-
         checkCommand(commandName) {
             const pattern = this.commandPatterns[commandName];
             if (!pattern || this.buffer.length < pattern.length) return false;
-
             const recent = this.buffer.slice(-pattern.length);
-            for (let i = 0; i < pattern.length; i++) {
-                if (recent[i].direction !== pattern[i]) return false;
-            }
+            for (let i = 0; i < pattern.length; i++) { if (recent[i].direction !== pattern[i]) return false; }
             return true;
         }
-
-        isPressed(code) {
-            return !!this.keys[code];
-        }
+        isPressed(code) { return !!this.keys[code]; }
     }
-
-    // 全局输入管理器
     const inputManager = new InputManager();
 
-    // ==================== Scene Base Class ====================
-    class Scene {
-        constructor(game) {
-            this.game = game;
+    // ==================== Visual Effects Manager ====================
+    class VFXManager {
+        constructor() { this.effects = []; this.projectiles = []; }
+
+        addEffect(x, y, type, color, duration = 0.5) {
+            this.effects.push({ x, y, type, color, time: 0, duration, particles: this.createParticles(x, y, type, color) });
         }
-        init() {}
-        update(dt) {}
-        render(ctx) {}
+
+        addProjectile(x, y, vx, damage, owner) {
+            this.projectiles.push({ x, y, vx, damage, owner, time: 0, active: true, size: 30 });
+        }
+
+        createParticles(x, y, type, color) {
+            const particles = [];
+            const count = type === 'hit' ? 12 : type === 'block' ? 8 : type === 'special' ? 20 : 15;
+            for (let i = 0; i < count; i++) {
+                const angle = (Math.PI * 2 / count) * i + Math.random() * 0.5;
+                const speed = type === 'special' ? 150 + Math.random() * 100 : 80 + Math.random() * 60;
+                particles.push({
+                    x: 0, y: 0,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    size: type === 'special' ? 4 + Math.random() * 6 : 2 + Math.random() * 4,
+                    life: 1
+                });
+            }
+            return particles;
+        }
+
+        update(dt) {
+            for (let i = this.effects.length - 1; i >= 0; i--) {
+                const e = this.effects[i];
+                e.time += dt;
+                for (const p of e.particles) {
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+                    p.vy += 200 * dt;
+                    p.life -= dt * 2;
+                }
+                if (e.time >= e.duration) this.effects.splice(i, 1);
+            }
+            for (let i = this.projectiles.length - 1; i >= 0; i--) {
+                const p = this.projectiles[i];
+                p.x += p.vx * dt;
+                p.time += dt;
+                if (p.x < -50 || p.x > 850 || p.time > 3) this.projectiles.splice(i, 1);
+            }
+        }
+
+        render(ctx) {
+            for (const e of this.effects) {
+                const alpha = 1 - e.time / e.duration;
+                for (const p of e.particles) {
+                    if (p.life <= 0) continue;
+                    ctx.globalAlpha = p.life * alpha;
+                    ctx.fillStyle = e.color;
+                    ctx.beginPath();
+                    ctx.arc(e.x + p.x, e.y + p.y, p.size * p.life, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.globalAlpha = 1;
+
+            for (const p of this.projectiles) {
+                this.renderProjectile(ctx, p);
+            }
+        }
+
+        renderProjectile(ctx, p) {
+            ctx.save();
+            const pulse = Math.sin(p.time * 15) * 0.3 + 0.7;
+            const size = p.size * pulse;
+
+            // 外层光晕
+            const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, size * 2);
+            gradient.addColorStop(0, 'rgba(0, 200, 255, 0.8)');
+            gradient.addColorStop(0.5, 'rgba(0, 100, 255, 0.4)');
+            gradient.addColorStop(1, 'rgba(0, 50, 255, 0)');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(p.x - size * 2, p.y - size * 2, size * 4, size * 4);
+
+            // 内核
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, size * 0.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // 能量环
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.8)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, size, 0, Math.PI * 2);
+            ctx.stroke();
+
+            ctx.restore();
+        }
     }
+    const vfxManager = new VFXManager();
+
+    // ==================== Scene Base Class ====================
+    class Scene { constructor(game) { this.game = game; } init() {} update(dt) {} render(ctx) {} }
 
     // ==================== MenuScene ====================
     class MenuScene extends Scene {
@@ -139,1404 +188,704 @@
             this.selectedIndex = 0;
             this.options = ['单人对战', '本地双人', '练习模式'];
             this.titleAlpha = 0;
-            this.titleFadeIn = true;
             this.titleComplete = false;
             this.blinkTimer = 0;
             this.showCursor = true;
+            this.bgStars = Array.from({length: 50}, () => ({ x: Math.random() * 800, y: Math.random() * 600, size: Math.random() * 2, speed: Math.random() * 20 + 10 }));
         }
-
-        init() {
-            this.selectedIndex = 0;
-            this.titleAlpha = 0;
-            this.titleFadeIn = true;
-            this.titleComplete = false;
-            this.blinkTimer = 0;
-            this.showCursor = true;
-        }
-
+        init() { this.selectedIndex = 0; this.titleAlpha = 0; this.titleComplete = false; }
         update(dt) {
-            // Title fade-in animation
-            if (!this.titleComplete) {
-                if (this.titleFadeIn) {
-                    this.titleAlpha += dt * 2;
-                    if (this.titleAlpha >= 1) {
-                        this.titleAlpha = 1;
-                        this.titleComplete = true;
-                    }
-                }
-            }
-
-            // Blinking cursor timer
-            this.blinkTimer += dt;
-            if (this.blinkTimer >= 0.5) {
-                this.blinkTimer = 0;
-                this.showCursor = !this.showCursor;
-            }
-
-            // Menu navigation
-            if (inputManager.isPressed('ArrowUp')) {
-                this.selectedIndex = (this.selectedIndex - 1 + this.options.length) % this.options.length;
-                inputManager.keys['ArrowUp'] = false;
-            }
-            if (inputManager.isPressed('ArrowDown')) {
-                this.selectedIndex = (this.selectedIndex + 1) % this.options.length;
-                inputManager.keys['ArrowDown'] = false;
-            }
-            if (inputManager.isPressed('Enter')) {
-                audioManager.playMenuSelect();
-                if (this.selectedIndex === 0) {
-                    game.setScene(new SelectScene(game));
-                }
-                inputManager.keys['Enter'] = false;
-            }
+            if (!this.titleComplete) { this.titleAlpha = Math.min(1, this.titleAlpha + dt * 2); if (this.titleAlpha >= 1) this.titleComplete = true; }
+            this.blinkTimer += dt; if (this.blinkTimer >= 0.5) { this.blinkTimer = 0; this.showCursor = !this.showCursor; }
+            for (const s of this.bgStars) { s.y += s.speed * dt; if (s.y > 600) { s.y = 0; s.x = Math.random() * 800; } }
+            if (inputManager.isPressed('ArrowUp')) { this.selectedIndex = (this.selectedIndex - 1 + this.options.length) % this.options.length; inputManager.keys['ArrowUp'] = false; }
+            if (inputManager.isPressed('ArrowDown')) { this.selectedIndex = (this.selectedIndex + 1) % this.options.length; inputManager.keys['ArrowDown'] = false; }
+            if (inputManager.isPressed('Enter')) { audioManager.playMenuSelect(); if (this.selectedIndex === 0) game.setScene(new SelectScene(game)); inputManager.keys['Enter'] = false; }
         }
-
         render(ctx) {
-            const w = this.game.width;
-            const h = this.game.height;
-
-            // Gradient background (dark blue to black)
+            const w = this.game.width, h = this.game.height;
             const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
-            bgGrad.addColorStop(0, '#0a0a2e');
-            bgGrad.addColorStop(0.5, '#0d0d1a');
-            bgGrad.addColorStop(1, '#000000');
-            ctx.fillStyle = bgGrad;
-            ctx.fillRect(0, 0, w, h);
+            bgGrad.addColorStop(0, '#0a0a2e'); bgGrad.addColorStop(0.5, '#0d0d1a'); bgGrad.addColorStop(1, '#000');
+            ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, w, h);
 
-            // Decorative lines
-            ctx.strokeStyle = 'rgba(255, 215, 0, 0.1)';
-            ctx.lineWidth = 1;
-            for (let i = 0; i < 8; i++) {
-                ctx.beginPath();
-                ctx.moveTo(0, h * 0.15 + i * 3);
-                ctx.lineTo(w, h * 0.15 + i * 3);
-                ctx.stroke();
-            }
+            // 星星背景
+            ctx.fillStyle = '#fff';
+            for (const s of this.bgStars) { ctx.globalAlpha = 0.5 + Math.random() * 0.5; ctx.fillRect(s.x, s.y, s.size, s.size); }
+            ctx.globalAlpha = 1;
 
-            // Title "拳皇97"
-            ctx.save();
-            ctx.globalAlpha = this.titleAlpha;
-            ctx.fillStyle = '#FFD700';
-            ctx.font = 'bold 72px "Microsoft YaHei", "PingFang SC", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.shadowColor = '#FFD700';
-            ctx.shadowBlur = 20;
+            // 标题
+            ctx.save(); ctx.globalAlpha = this.titleAlpha;
+            ctx.fillStyle = '#FFD700'; ctx.font = 'bold 72px "Microsoft YaHei", sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.shadowColor = '#FFD700'; ctx.shadowBlur = 30;
             ctx.fillText('拳皇97', w / 2, h * 0.25);
+            ctx.shadowBlur = 10; ctx.fillText('拳皇97', w / 2, h * 0.25);
             ctx.restore();
 
-            // Subtitle "KING OF FIGHTERS '97"
-            ctx.save();
-            ctx.globalAlpha = this.titleAlpha;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.font = '24px "Arial", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
+            ctx.save(); ctx.globalAlpha = this.titleAlpha;
+            ctx.fillStyle = '#fff'; ctx.font = '24px Arial'; ctx.textAlign = 'center';
             ctx.fillText("KING OF FIGHTERS '97", w / 2, h * 0.35);
+            ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(w * 0.3, h * 0.40); ctx.lineTo(w * 0.7, h * 0.40); ctx.stroke();
             ctx.restore();
 
-            // Decorative line under title
-            ctx.save();
-            ctx.globalAlpha = this.titleAlpha;
-            ctx.strokeStyle = '#FFD700';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(w * 0.3, h * 0.40);
-            ctx.lineTo(w * 0.7, h * 0.40);
-            ctx.stroke();
-            ctx.restore();
-
-            // Menu options
             const menuStartY = h * 0.50;
-            const menuSpacing = 50;
             for (let i = 0; i < this.options.length; i++) {
-                const y = menuStartY + i * menuSpacing;
-                const isSelected = (i === this.selectedIndex);
-
+                const y = menuStartY + i * 50;
                 ctx.save();
-                if (isSelected) {
-                    ctx.fillStyle = '#FFD700';
-                    ctx.shadowColor = '#FFD700';
-                    ctx.shadowBlur = 15;
-                    ctx.font = 'bold 32px "Microsoft YaHei", "PingFang SC", sans-serif';
-
-                    if (this.showCursor) {
-                        ctx.fillText('▶', w / 2 - 120, y);
-                    }
-                } else {
-                    ctx.fillStyle = '#AAAAAA';
-                    ctx.font = '28px "Microsoft YaHei", "PingFang SC", sans-serif';
-                }
-                ctx.textAlign = 'center';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(this.options[i], w / 2, y);
+                if (i === this.selectedIndex) {
+                    ctx.fillStyle = '#FFD700'; ctx.shadowColor = '#FFD700'; ctx.shadowBlur = 15;
+                    ctx.font = 'bold 32px "Microsoft YaHei", sans-serif';
+                    if (this.showCursor) ctx.fillText('▶', w / 2 - 120, y);
+                } else { ctx.fillStyle = '#AAA'; ctx.font = '28px "Microsoft YaHei", sans-serif'; }
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(this.options[i], w / 2, y);
                 ctx.restore();
             }
 
-            // Control hints at bottom
-            ctx.save();
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-            ctx.font = '16px "Microsoft YaHei", "PingFang SC", sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'bottom';
+            ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.font = '16px "Microsoft YaHei", sans-serif';
+            ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
             ctx.fillText('↑↓ 选择    Enter 确认', w / 2, h * 0.92);
-            ctx.restore();
-
-            // Version info
-            ctx.save();
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-            ctx.font = '12px Arial, sans-serif';
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'bottom';
-            ctx.fillText('v0.1.0', w - 20, h - 10);
-            ctx.restore();
         }
     }
 
     // ==================== Fighter States ====================
     const FighterState = {
-        IDLE: 'idle',
-        WALK_FORWARD: 'walk_forward',
-        WALK_BACK: 'walk_back',
-        JUMP: 'jump',
-        JUMP_FORWARD: 'jump_forward',
-        JUMP_BACK: 'jump_back',
-        CROUCH: 'crouch',
-        LIGHT_PUNCH: 'light_punch',
-        LIGHT_KICK: 'light_kick',
-        HEAVY_PUNCH: 'heavy_punch',
-        HEAVY_KICK: 'heavy_kick',
-        CROUCH_LIGHT_PUNCH: 'crouch_light_punch',
-        CROUCH_LIGHT_KICK: 'crouch_light_kick',
-        CROUCH_HEAVY_PUNCH: 'crouch_heavy_punch',
-        CROUCH_HEAVY_KICK: 'crouch_heavy_kick',
-        SPECIAL_MOVE: 'special_move',
-        SUPER_MOVE: 'super_move',
-        STAND_HIT: 'stand_hit',
-        CROUCH_HIT: 'crouch_hit',
-        AIR_HIT: 'air_hit',
-        KNOCKDOWN: 'knockdown',
-        GETUP: 'getup',
-        STAND_BLOCK: 'stand_block',
-        CROUCH_BLOCK: 'crouch_block',
-        WIN: 'win',
-        LOSE: 'lose'
+        IDLE: 'idle', WALK_FORWARD: 'walk_forward', WALK_BACK: 'walk_back',
+        JUMP: 'jump', JUMP_FORWARD: 'jump_forward', JUMP_BACK: 'jump_back', CROUCH: 'crouch',
+        LIGHT_PUNCH: 'light_punch', LIGHT_KICK: 'light_kick', HEAVY_PUNCH: 'heavy_punch', HEAVY_KICK: 'heavy_kick',
+        CROUCH_LIGHT_PUNCH: 'crouch_lp', CROUCH_LIGHT_KICK: 'crouch_lk', CROUCH_HEAVY_PUNCH: 'crouch_hp', CROUCH_HEAVY_KICK: 'crouch_hk',
+        SPECIAL_MOVE: 'special_move', SUPER_MOVE: 'super_move',
+        STAND_HIT: 'stand_hit', CROUCH_HIT: 'crouch_hit', AIR_HIT: 'air_hit', KNOCKDOWN: 'knockdown', GETUP: 'getup',
+        STAND_BLOCK: 'stand_block', CROUCH_BLOCK: 'crouch_block', WIN: 'win', LOSE: 'lose'
+    };
+
+    // ==================== Character Sprite Data ====================
+    const CHAR_SPRITES = {
+        'kyo': { skinColor: '#ffcc99', hairColor: '#333', shirtColor: '#fff', pantsColor: '#224', gloveColor: '#800', headband: '#c00' },
+        'iori': { skinColor: '#ffcc99', hairColor: '#90f', shirtColor: '#333', pantsColor: '#222', gloveColor: '#609', headband: null },
+        'terry': { skinColor: '#ffcc99', hairColor: '#d4a017', shirtColor: '#006', pantsColor: '#004', gloveColor: '#c00', headband: '#fff', hat: true },
+        'andy': { skinColor: '#ffcc99', hairColor: '#d4a017', shirtColor: '#fff', pantsColor: '#004', gloveColor: '#006', headband: '#006' },
+        'joe': { skinColor: '#deb887', hairColor: '#333', shirtColor: '#ff0', pantsColor: '#004', gloveColor: '#fff', headband: '#f00' },
+        'ryo': { skinColor: '#ffcc99', hairColor: '#333', shirtColor: '#ff6600', pantsColor: '#004', gloveColor: '#fff', headband: null, gi: true },
+        'robert': { skinColor: '#ffcc99', hairColor: '#333', shirtColor: '#00f', pantsColor: '#004', gloveColor: '#ff0', headband: null },
+        'athena': { skinColor: '#ffcc99', hairColor: '#f0f', shirtColor: '#fff', pantsColor: '#f0f', gloveColor: '#f0f', headband: '#f0f', skirt: true },
+        'mai': { skinColor: '#ffcc99', hairColor: '#c00', shirtColor: '#f00', pantsColor: '#fff', gloveColor: '#f00', headband: null, fan: true },
+        'leona': { skinColor: '#ffcc99', hairColor: '#006', shirtColor: '#006', pantsColor: '#004', gloveColor: '#060', headband: '#f00' }
     };
 
     // ==================== Fighter Base Class ====================
     class Fighter {
-        constructor(x, y, facingRight, color) {
-            // Position and physics
-            this.x = x;
-            this.y = y;
-            this.velocityX = 0;
-            this.velocityY = 0;
-            this.facingRight = facingRight;
-            this.onGround = true;
-            this.gravity = 1800;
-
-            // Attributes
-            this.health = 100;
-            this.maxHealth = 100;
-            this.energy = 0;
-            this.maxEnergy = 100;
-            this.walkSpeed = 200;
-            this.jumpForce = -600;
-
-            // State
-            this.state = FighterState.IDLE;
-            this.stateTime = 0;
-            this.color = color;
-
-            // Size
-            this.width = 60;
-            this.height = 120;
-
-            // Attack state
-            this.attackHitbox = null;
-            this.attackDamage = 0;
-            this.hitstun = 0;
-            this.blockstun = 0;
-            this.invincible = false;
-
-            // Combo
-            this.comboCount = 0;
-            this.comboTimer = 0;
+        constructor(x, y, facingRight, color, charId) {
+            this.x = x; this.y = y; this.velocityX = 0; this.velocityY = 0;
+            this.facingRight = facingRight; this.onGround = true; this.gravity = 1800;
+            this.health = 100; this.maxHealth = 100; this.energy = 0; this.maxEnergy = 100;
+            this.walkSpeed = 200; this.jumpForce = -600;
+            this.state = FighterState.IDLE; this.stateTime = 0; this.color = color;
+            this.width = 60; this.height = 120; this.charId = charId || 'kyo';
+            this.spriteData = CHAR_SPRITES[this.charId] || CHAR_SPRITES['kyo'];
+            this.attackHitbox = null; this.attackDamage = 0; this.hitstun = 0; this.blockstun = 0;
+            this.invincible = false; this.comboCount = 0; this.comboTimer = 0;
+            this.animFrame = 0; this.animTimer = 0; this.flashTimer = 0;
         }
 
         update(dt) {
-            this.stateTime += dt;
-
-            // Apply gravity
-            if (!this.onGround) {
-                this.velocityY += this.gravity * dt;
-            }
-
-            // Apply velocity
-            this.x += this.velocityX * dt;
-            this.y += this.velocityY * dt;
-
-            // Ground detection
-            const groundY = 400;
-            if (this.y >= groundY) {
-                this.y = groundY;
-                this.velocityY = 0;
-                this.onGround = true;
-                if (this.state === FighterState.JUMP ||
-                    this.state === FighterState.JUMP_FORWARD ||
-                    this.state === FighterState.JUMP_BACK ||
-                    this.state === FighterState.AIR_HIT) {
-                    this.changeState(FighterState.IDLE);
-                }
-            }
-
-            // Screen boundaries
+            this.stateTime += dt; this.animTimer += dt;
+            if (this.animTimer > 0.1) { this.animTimer = 0; this.animFrame = (this.animFrame + 1) % 4; }
+            if (this.flashTimer > 0) this.flashTimer -= dt;
+            if (!this.onGround) this.velocityY += this.gravity * dt;
+            this.x += this.velocityX * dt; this.y += this.velocityY * dt;
+            if (this.y >= 400) { this.y = 400; this.velocityY = 0; this.onGround = true;
+                if ([FighterState.JUMP, FighterState.JUMP_FORWARD, FighterState.JUMP_BACK, FighterState.AIR_HIT].includes(this.state)) this.changeState(FighterState.IDLE); }
             this.x = Math.max(this.width / 2, Math.min(800 - this.width / 2, this.x));
-
-            // Update state
             this.updateState(dt);
-
-            // Combo timer
-            if (this.comboTimer > 0) {
-                this.comboTimer -= dt;
-                if (this.comboTimer <= 0) {
-                    this.comboCount = 0;
-                }
-            }
-
-            // Hitstun recovery
-            if (this.hitstun > 0) {
-                this.hitstun -= dt;
-            }
-            if (this.blockstun > 0) {
-                this.blockstun -= dt;
-            }
+            if (this.comboTimer > 0) { this.comboTimer -= dt; if (this.comboTimer <= 0) this.comboCount = 0; }
+            if (this.hitstun > 0) this.hitstun -= dt;
+            if (this.blockstun > 0) this.blockstun -= dt;
         }
 
-        updateState(dt) {
-            // Base class does nothing - subclasses override
-        }
-
-        changeState(newState) {
-            if (this.state !== newState) {
-                this.state = newState;
-                this.stateTime = 0;
-                this.attackHitbox = null;
-            }
-        }
+        updateState(dt) {}
+        changeState(newState) { if (this.state !== newState) { this.state = newState; this.stateTime = 0; this.attackHitbox = null; } }
 
         render(ctx) {
             ctx.save();
+            const f = this.facingRight ? 1 : -1;
+            ctx.translate(this.x, this.y);
+            ctx.scale(f, 1);
 
-            const drawX = this.x - this.width / 2;
-            const drawY = this.y - this.height;
+            if (this.flashTimer > 0) ctx.globalAlpha = 0.5 + Math.sin(this.flashTimer * 30) * 0.5;
+            if (this.invincible) ctx.globalAlpha = 0.5;
 
-            // Adjust color based on state
-            let bodyColor = this.color;
-            if (this.state === FighterState.STAND_HIT ||
-                this.state === FighterState.CROUCH_HIT) {
-                bodyColor = '#f00';
-            }
-            if (this.invincible) {
-                ctx.globalAlpha = 0.5;
-            }
+            const sd = this.spriteData;
+            const state = this.state;
+            const t = this.stateTime;
 
-            // Body
-            ctx.fillStyle = bodyColor;
-            ctx.fillRect(drawX, drawY, this.width, this.height);
-
-            // Head
-            ctx.fillStyle = '#ffcc99';
-            ctx.beginPath();
-            ctx.arc(this.x, drawY - 15, 20, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Direction indicator
-            ctx.fillStyle = '#fff';
-            ctx.fillRect(
-                this.facingRight ? this.x + 15 : this.x - 25,
-                drawY + 20,
-                10,
-                10
-            );
-
-            // Attack hitbox debug display
-            if (this.attackHitbox) {
-                ctx.strokeStyle = '#ff0';
-                ctx.lineWidth = 2;
-                ctx.strokeRect(
-                    this.attackHitbox.x,
-                    this.attackHitbox.y,
-                    this.attackHitbox.width,
-                    this.attackHitbox.height
-                );
+            // 根据状态绘制不同姿势
+            if (state === FighterState.CROUCH || state === FighterState.CROUCH_LIGHT_PUNCH || state === FighterState.CROUCH_LIGHT_KICK || state === FighterState.CROUCH_HEAVY_PUNCH || state === FighterState.CROUCH_HEAVY_KICK || state === FighterState.CROUCH_HIT || state === FighterState.CROUCH_BLOCK) {
+                this.renderCrouch(ctx, sd, state, t);
+            } else if ([FighterState.JUMP, FighterState.JUMP_FORWARD, FighterState.JUMP_BACK, FighterState.AIR_HIT].includes(state)) {
+                this.renderJump(ctx, sd, state, t);
+            } else if ([FighterState.LIGHT_PUNCH, FighterState.HEAVY_PUNCH].includes(state)) {
+                this.renderPunch(ctx, sd, state, t);
+            } else if ([FighterState.LIGHT_KICK, FighterState.HEAVY_KICK].includes(state)) {
+                this.renderKick(ctx, sd, state, t);
+            } else if (state === FighterState.SPECIAL_MOVE) {
+                this.renderSpecial(ctx, sd, t);
+            } else if (state === FighterState.SUPER_MOVE) {
+                this.renderSuper(ctx, sd, t);
+            } else if ([FighterState.STAND_HIT, FighterState.KNOCKDOWN].includes(state)) {
+                this.renderHit(ctx, sd, state, t);
+            } else if ([FighterState.STAND_BLOCK, FighterState.CROUCH_BLOCK].includes(state)) {
+                this.renderBlock(ctx, sd, t);
+            } else if (state === FighterState.WALK_FORWARD || state === FighterState.WALK_BACK) {
+                this.renderWalk(ctx, sd, t);
+            } else {
+                this.renderIdle(ctx, sd, t);
             }
 
             ctx.restore();
         }
 
-        takeDamage(damage, hitstun) {
-            if (this.invincible) return;
+        // 绘制站立待机
+        renderIdle(ctx, sd, t) {
+            const breathe = Math.sin(t * 3) * 2;
+            // 身体
+            ctx.fillStyle = sd.shirtColor;
+            this.drawRoundedRect(ctx, -18, -95 + breathe, 36, 45, 5);
+            ctx.fill();
+            // 裤子
+            ctx.fillStyle = sd.pantsColor;
+            ctx.fillRect(-16, -50, 32, 50);
+            // 腿
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-14, -2, 12, 2); ctx.fillRect(2, -2, 12, 2);
+            // 鞋子
+            ctx.fillStyle = '#333';
+            ctx.fillRect(-16, 0, 14, 4); ctx.fillRect(2, 0, 14, 4);
+            // 手臂
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-24, -90 + breathe, 8, 35); ctx.fillRect(16, -90 + breathe, 8, 35);
+            // 手套
+            ctx.fillStyle = sd.gloveColor;
+            ctx.fillRect(-26, -55 + breathe, 12, 10); ctx.fillRect(14, -55 + breathe, 12, 10);
+            // 头部
+            ctx.fillStyle = sd.skinColor;
+            ctx.beginPath(); ctx.arc(0, -110 + breathe, 18, 0, Math.PI * 2); ctx.fill();
+            // 头发
+            ctx.fillStyle = sd.hairColor;
+            ctx.beginPath(); ctx.arc(0, -118 + breathe, 16, Math.PI, 0); ctx.fill();
+            if (sd.headband) { ctx.fillStyle = sd.headband; ctx.fillRect(-18, -128 + breathe, 36, 5); }
+            // 眼睛
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(-8, -112 + breathe, 5, 5); ctx.fillRect(3, -112 + breathe, 5, 5);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(-6, -111 + breathe, 3, 3); ctx.fillRect(5, -111 + breathe, 3, 3);
+        }
 
-            this.health -= damage;
-            this.hitstun = hitstun;
-            this.changeState(FighterState.STAND_HIT);
+        // 绘制行走
+        renderWalk(ctx, sd, t) {
+            const walkCycle = Math.sin(t * 10) * 5;
+            this.renderIdle(ctx, sd, t);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-14 + walkCycle, -2, 12, 2); ctx.fillRect(2 - walkCycle, -2, 12, 2);
+        }
 
-            if (this.health <= 0) {
-                this.health = 0;
-                this.changeState(FighterState.KNOCKDOWN);
+        // 绘制下蹲
+        renderCrouch(ctx, sd, state, t) {
+            ctx.fillStyle = sd.shirtColor;
+            this.drawRoundedRect(ctx, -18, -70, 36, 35, 5); ctx.fill();
+            ctx.fillStyle = sd.pantsColor;
+            ctx.fillRect(-16, -35, 32, 35);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-14, -2, 12, 2); ctx.fillRect(2, -2, 12, 2);
+            ctx.fillStyle = '#333';
+            ctx.fillRect(-16, 0, 14, 4); ctx.fillRect(2, 0, 14, 4);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-22, -65, 8, 25); ctx.fillRect(14, -65, 8, 25);
+            ctx.fillStyle = sd.gloveColor;
+            ctx.fillRect(-24, -40, 12, 10); ctx.fillRect(12, -40, 12, 10);
+            ctx.fillStyle = sd.skinColor;
+            ctx.beginPath(); ctx.arc(0, -85, 16, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = sd.hairColor;
+            ctx.beginPath(); ctx.arc(0, -92, 14, Math.PI, 0); ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(-7, -87, 4, 4); ctx.fillRect(3, -87, 4, 4);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(-5, -86, 2, 2); ctx.fillRect(5, -86, 2, 2);
+        }
+
+        // 绘制跳跃
+        renderJump(ctx, sd, state, t) {
+            ctx.fillStyle = sd.shirtColor;
+            this.drawRoundedRect(ctx, -18, -95, 36, 40, 5); ctx.fill();
+            ctx.fillStyle = sd.pantsColor;
+            ctx.fillRect(-16, -55, 32, 40);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-14, -15, 12, 2); ctx.fillRect(2, -15, 12, 2);
+            ctx.fillStyle = '#333';
+            ctx.fillRect(-16, -13, 14, 4); ctx.fillRect(2, -13, 14, 4);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(-24, -90, 8, 30); ctx.fillRect(16, -90, 8, 30);
+            ctx.fillStyle = sd.gloveColor;
+            ctx.fillRect(-26, -60, 12, 10); ctx.fillRect(14, -60, 12, 10);
+            ctx.fillStyle = sd.skinColor;
+            ctx.beginPath(); ctx.arc(0, -110, 18, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = sd.hairColor;
+            ctx.beginPath(); ctx.arc(0, -118, 16, Math.PI, 0); ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(-8, -112, 5, 5); ctx.fillRect(3, -112, 5, 5);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(-6, -111, 3, 3); ctx.fillRect(5, -111, 3, 3);
+        }
+
+        // 绘制拳击
+        renderPunch(ctx, sd, state, t) {
+            const isHeavy = state === FighterState.HEAVY_PUNCH;
+            const extend = isHeavy ? 45 : 30;
+            this.renderIdle(ctx, sd, 0);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(18, -85, extend, 8);
+            ctx.fillStyle = sd.gloveColor;
+            ctx.fillRect(18 + extend - 10, -88, 14, 14);
+            if (isHeavy) {
+                ctx.fillStyle = 'rgba(255,200,0,0.5)';
+                ctx.beginPath(); ctx.arc(18 + extend, -82, 10, 0, Math.PI * 2); ctx.fill();
             }
         }
 
-        block(blockstun) {
-            this.blockstun = blockstun;
-            this.changeState(FighterState.STAND_BLOCK);
+        // 绘制踢击
+        renderKick(ctx, sd, state, t) {
+            const isHeavy = state === FighterState.HEAVY_KICK;
+            const extend = isHeavy ? 50 : 35;
+            this.renderIdle(ctx, sd, 0);
+            ctx.fillStyle = sd.skinColor;
+            ctx.fillRect(10, -30, extend, 8);
+            ctx.fillStyle = '#333';
+            ctx.fillRect(10 + extend - 8, -33, 14, 14);
+            if (isHeavy) {
+                ctx.fillStyle = 'rgba(255,100,0,0.5)';
+                ctx.beginPath(); ctx.arc(10 + extend, -26, 12, 0, Math.PI * 2); ctx.fill();
+            }
         }
 
-        isBlocking() {
-            return this.state === FighterState.STAND_BLOCK ||
-                   this.state === FighterState.CROUCH_BLOCK;
+        // 绘制特殊技
+        renderSpecial(ctx, sd, t) {
+            this.renderIdle(ctx, sd, 0);
+            // 能量聚集效果
+            ctx.save();
+            const pulse = Math.sin(t * 20) * 0.3 + 0.7;
+            ctx.globalAlpha = pulse;
+            ctx.fillStyle = '#0af';
+            ctx.beginPath(); ctx.arc(20, -70, 15 + Math.sin(t * 15) * 5, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = pulse * 0.5;
+            ctx.fillStyle = '#fff';
+            ctx.beginPath(); ctx.arc(20, -70, 8, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
         }
 
-        isAttacking() {
-            return this.state === FighterState.LIGHT_PUNCH ||
-                   this.state === FighterState.LIGHT_KICK ||
-                   this.state === FighterState.HEAVY_PUNCH ||
-                   this.state === FighterState.HEAVY_KICK ||
-                   this.state === FighterState.SPECIAL_MOVE ||
-                   this.state === FighterState.SUPER_MOVE;
+        // 绘制超必杀
+        renderSuper(ctx, sd, t) {
+            this.renderIdle(ctx, sd, 0);
+            ctx.save();
+            const flash = Math.sin(t * 25) > 0;
+            if (flash) { ctx.fillStyle = 'rgba(255,255,0,0.3)'; ctx.fillRect(-40, -130, 80, 135); }
+            ctx.fillStyle = '#ff0';
+            ctx.globalAlpha = 0.6 + Math.sin(t * 15) * 0.4;
+            ctx.beginPath(); ctx.arc(0, -65, 30 + Math.sin(t * 10) * 10, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+            for (let i = 0; i < 8; i++) {
+                const angle = (Math.PI * 2 / 8) * i + t * 5;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(angle) * 25, -65 + Math.sin(angle) * 25);
+                ctx.lineTo(Math.cos(angle) * 45, -65 + Math.sin(angle) * 45);
+                ctx.stroke();
+            }
+            ctx.restore();
         }
 
-        isHit() {
-            return this.state === FighterState.STAND_HIT ||
-                   this.state === FighterState.CROUCH_HIT ||
-                   this.state === FighterState.AIR_HIT ||
-                   this.state === FighterState.KNOCKDOWN;
+        // 绘制受击
+        renderHit(ctx, sd, state, t) {
+            const shake = Math.sin(t * 30) * 3;
+            ctx.translate(shake, 0);
+            this.renderIdle(ctx, sd, 0);
+            ctx.fillStyle = 'rgba(255,0,0,0.5)';
+            ctx.fillRect(-20, -100, 40, 100);
         }
 
-        canAct() {
-            return this.hitstun <= 0 && this.blockstun <= 0 &&
-                   this.state !== FighterState.KNOCKDOWN &&
-                   this.state !== FighterState.GETUP;
+        // 绘制防御
+        renderBlock(ctx, sd, t) {
+            this.renderIdle(ctx, sd, 0);
+            ctx.fillStyle = 'rgba(0,150,255,0.4)';
+            ctx.fillRect(-25, -100, 50, 100);
+            ctx.strokeStyle = '#0af'; ctx.lineWidth = 2;
+            ctx.strokeRect(-25, -100, 50, 100);
         }
+
+        drawRoundedRect(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+        }
+
+        takeDamage(damage, hitstun) {
+            if (this.invincible) return;
+            this.health -= damage; this.hitstun = hitstun; this.flashTimer = 0.3;
+            this.changeState(FighterState.STAND_HIT);
+            if (this.health <= 0) { this.health = 0; this.changeState(FighterState.KNOCKDOWN); }
+        }
+        block(blockstun) { this.blockstun = blockstun; this.changeState(FighterState.STAND_BLOCK); }
+        isBlocking() { return this.state === FighterState.STAND_BLOCK || this.state === FighterState.CROUCH_BLOCK; }
+        isAttacking() { return [FighterState.LIGHT_PUNCH, FighterState.LIGHT_KICK, FighterState.HEAVY_PUNCH, FighterState.HEAVY_KICK, FighterState.SPECIAL_MOVE, FighterState.SUPER_MOVE].includes(this.state); }
+        isHit() { return [FighterState.STAND_HIT, FighterState.CROUCH_HIT, FighterState.AIR_HIT, FighterState.KNOCKDOWN].includes(this.state); }
+        canAct() { return this.hitstun <= 0 && this.blockstun <= 0 && this.state !== FighterState.KNOCKDOWN && this.state !== FighterState.GETUP; }
 
         performAttack(type) {
-            const attacks = {
-                'light_punch': { state: FighterState.LIGHT_PUNCH, damage: 5, duration: 0.2, hitstun: 0.2 },
-                'light_kick': { state: FighterState.LIGHT_KICK, damage: 5, duration: 0.25, hitstun: 0.2 },
-                'heavy_punch': { state: FighterState.HEAVY_PUNCH, damage: 10, duration: 0.35, hitstun: 0.3 },
-                'heavy_kick': { state: FighterState.HEAVY_KICK, damage: 10, duration: 0.4, hitstun: 0.3 }
-            };
-
-            const attackData = attacks[type];
-            if (!attackData) return;
-
-            this.changeState(attackData.state);
-            this.velocityX = 0;
-            this.attackDamage = attackData.damage;
-
-            const hitboxWidth = 40;
-            const hitboxHeight = 30;
-            const hitboxX = this.facingRight ?
-                this.x + this.width / 2 :
-                this.x - this.width / 2 - hitboxWidth;
-            const hitboxY = this.y - this.height / 2 - hitboxHeight / 2;
-
-            this.attackHitbox = {
-                x: hitboxX, y: hitboxY,
-                width: hitboxWidth, height: hitboxHeight,
-                duration: attackData.duration, hitstun: attackData.hitstun, active: true
-            };
-
-            setTimeout(() => {
-                if (this.state === attackData.state) {
-                    this.changeState(FighterState.IDLE);
-                    this.attackHitbox = null;
-                }
-            }, attackData.duration * 1000);
+            const attacks = { 'light_punch': { state: FighterState.LIGHT_PUNCH, damage: 5, duration: 0.2, hitstun: 0.2 }, 'light_kick': { state: FighterState.LIGHT_KICK, damage: 5, duration: 0.25, hitstun: 0.2 }, 'heavy_punch': { state: FighterState.HEAVY_PUNCH, damage: 10, duration: 0.35, hitstun: 0.3 }, 'heavy_kick': { state: FighterState.HEAVY_KICK, damage: 10, duration: 0.4, hitstun: 0.3 } };
+            const a = attacks[type]; if (!a) return;
+            this.changeState(a.state); this.velocityX = 0; this.attackDamage = a.damage;
+            const hw = 40, hh = 30;
+            this.attackHitbox = { x: this.facingRight ? this.x + this.width / 2 : this.x - this.width / 2 - hw, y: this.y - this.height / 2 - hh / 2, width: hw, height: hh, duration: a.duration, hitstun: a.hitstun, active: true };
+            setTimeout(() => { if (this.state === a.state) { this.changeState(FighterState.IDLE); this.attackHitbox = null; } }, a.duration * 1000);
         }
 
         performSpecialMove(moveName, attackType) {
-            this.changeState(FighterState.SPECIAL_MOVE);
-            this.velocityX = 0;
+            this.changeState(FighterState.SPECIAL_MOVE); this.velocityX = 0;
             const isHeavy = attackType === 'heavy_punch' || attackType === 'heavy_kick';
-
             if (moveName === 'hadouken') {
                 this.attackDamage = isHeavy ? 15 : 10;
-                const hitboxWidth = 60;
-                const hitboxHeight = 40;
-                const hitboxX = this.facingRight ?
-                    this.x + this.width / 2 :
-                    this.x - this.width / 2 - hitboxWidth;
-                const hitboxY = this.y - this.height / 2 - hitboxHeight / 2;
-
-                this.attackHitbox = {
-                    x: hitboxX, y: hitboxY,
-                    width: hitboxWidth, height: hitboxHeight,
-                    duration: 0.4, active: true, projectile: true
-                };
-
-                setTimeout(() => {
-                    if (this.state === FighterState.SPECIAL_MOVE) {
-                        this.changeState(FighterState.IDLE);
-                        this.attackHitbox = null;
-                    }
-                }, 400);
+                const dir = this.facingRight ? 1 : -1;
+                vfxManager.addProjectile(this.x + dir * 40, this.y - 60, dir * 400, this.attackDamage, this);
+                vfxManager.addEffect(this.x + dir * 30, this.y - 60, 'special', '#0af', 0.3);
+                audioManager.playSpecialMove();
+                setTimeout(() => { if (this.state === FighterState.SPECIAL_MOVE) this.changeState(FighterState.IDLE); }, 400);
+            } else if (moveName === 'shoryuken') {
+                this.attackDamage = isHeavy ? 20 : 15; this.velocityY = -800; this.onGround = false;
+                const hw = 50, hh = 80;
+                this.attackHitbox = { x: this.facingRight ? this.x : this.x - hw, y: this.y - this.height - hh, width: hw, height: hh, duration: 0.5, active: true };
+                vfxManager.addEffect(this.x, this.y - 40, 'special', '#f80', 0.5);
+                audioManager.playSpecialMove();
+                setTimeout(() => { if (this.state === FighterState.SPECIAL_MOVE) this.attackHitbox = null; }, 500);
             }
-
             this.energy = Math.min(this.maxEnergy, this.energy + 10);
         }
     }
 
     // ==================== Player Fighter ====================
     class PlayerFighter extends Fighter {
-        constructor(x, y, facingRight, color) {
-            super(x, y, facingRight, color);
-            this.specialMoveCooldown = 0;
-        }
-
+        constructor(x, y, facingRight, color, charId) { super(x, y, facingRight, color, charId); this.specialMoveCooldown = 0; }
         updateState(dt) {
-            if (this.specialMoveCooldown > 0) {
-                this.specialMoveCooldown -= dt;
-            }
-
-            // Skip input when can't act
-            if (!this.canAct()) {
-                return;
-            }
-
-            const dir = inputManager.getDirection();
-            const attack = inputManager.getAttackType();
-
-            // Check special move input
+            if (this.specialMoveCooldown > 0) this.specialMoveCooldown -= dt;
+            if (!this.canAct()) return;
+            const dir = inputManager.getDirection(), attack = inputManager.getAttackType();
             if (this.specialMoveCooldown <= 0) {
-                if (inputManager.checkCommand('hadouken') && attack) {
-                    this.performSpecialMove('hadouken', attack);
-                    return;
-                }
-                if (inputManager.checkCommand('shoryuken') && attack) {
-                    this.performSpecialMove('shoryuken', attack);
-                    return;
-                }
+                if (inputManager.checkCommand('hadouken') && attack) { this.performSpecialMove('hadouken', attack); return; }
+                if (inputManager.checkCommand('shoryuken') && attack) { this.performSpecialMove('shoryuken', attack); return; }
             }
-
-            // Jump
             if (dir.y === -1) {
-                this.velocityY = this.jumpForce;
-                this.onGround = false;
-                if (dir.x === (this.facingRight ? 1 : -1)) {
-                    this.changeState(FighterState.JUMP_FORWARD);
-                    this.velocityX = this.walkSpeed * (this.facingRight ? 1 : -1);
-                } else if (dir.x === (this.facingRight ? -1 : 1)) {
-                    this.changeState(FighterState.JUMP_BACK);
-                    this.velocityX = this.walkSpeed * (this.facingRight ? -1 : 1);
-                } else {
-                    this.changeState(FighterState.JUMP);
-                }
+                this.velocityY = this.jumpForce; this.onGround = false;
+                if (dir.x === (this.facingRight ? 1 : -1)) { this.changeState(FighterState.JUMP_FORWARD); this.velocityX = this.walkSpeed * (this.facingRight ? 1 : -1); }
+                else if (dir.x === (this.facingRight ? -1 : 1)) { this.changeState(FighterState.JUMP_BACK); this.velocityX = this.walkSpeed * (this.facingRight ? -1 : 1); }
+                else this.changeState(FighterState.JUMP);
                 return;
             }
-
-            // Crouch
-            if (dir.y === 1) {
-                if (attack) {
-                    this.performCrouchAttack(attack);
-                } else {
-                    this.changeState(FighterState.CROUCH);
-                }
-                return;
-            }
-
-            // Attack
-            if (attack) {
-                this.performAttack(attack);
-                return;
-            }
-
-            // Movement
+            if (dir.y === 1) { if (attack) this.performCrouchAttack(attack); else this.changeState(FighterState.CROUCH); return; }
+            if (attack) { this.performAttack(attack); return; }
             if (dir.x !== 0) {
-                const movingForward = (dir.x === 1 && this.facingRight) ||
-                                      (dir.x === -1 && !this.facingRight);
-                if (movingForward) {
-                    this.velocityX = this.walkSpeed * dir.x;
-                    this.changeState(FighterState.WALK_FORWARD);
-                } else {
-                    this.velocityX = this.walkSpeed * dir.x * 0.7;
-                    this.changeState(FighterState.WALK_BACK);
-                }
-            } else {
-                this.velocityX = 0;
-                this.changeState(FighterState.IDLE);
-            }
+                const fwd = (dir.x === 1 && this.facingRight) || (dir.x === -1 && !this.facingRight);
+                if (fwd) { this.velocityX = this.walkSpeed * dir.x; this.changeState(FighterState.WALK_FORWARD); }
+                else { this.velocityX = this.walkSpeed * dir.x * 0.7; this.changeState(FighterState.WALK_BACK); }
+            } else { this.velocityX = 0; this.changeState(FighterState.IDLE); }
         }
-
-        performAttack(type) {
-            const attacks = {
-                'light_punch': { state: FighterState.LIGHT_PUNCH, damage: 5, duration: 0.2, hitstun: 0.2 },
-                'light_kick': { state: FighterState.LIGHT_KICK, damage: 5, duration: 0.25, hitstun: 0.2 },
-                'heavy_punch': { state: FighterState.HEAVY_PUNCH, damage: 10, duration: 0.35, hitstun: 0.3 },
-                'heavy_kick': { state: FighterState.HEAVY_KICK, damage: 10, duration: 0.4, hitstun: 0.3 }
-            };
-
-            const attackData = attacks[type];
-            if (!attackData) return;
-
-            this.changeState(attackData.state);
-            this.velocityX = 0;
-            this.attackDamage = attackData.damage;
-
-            // Set attack hitbox
-            const hitboxWidth = 40;
-            const hitboxHeight = 30;
-            const hitboxX = this.facingRight ?
-                this.x + this.width / 2 :
-                this.x - this.width / 2 - hitboxWidth;
-            const hitboxY = this.y - this.height / 2 - hitboxHeight / 2;
-
-            this.attackHitbox = {
-                x: hitboxX,
-                y: hitboxY,
-                width: hitboxWidth,
-                height: hitboxHeight,
-                duration: attackData.duration,
-                hitstun: attackData.hitstun,
-                active: true
-            };
-
-            // Recovery after attack
-            setTimeout(() => {
-                if (this.state === attackData.state) {
-                    this.changeState(FighterState.IDLE);
-                    this.attackHitbox = null;
-                }
-            }, attackData.duration * 1000);
-        }
-
         performCrouchAttack(type) {
-            const attacks = {
-                'light_punch': { state: FighterState.CROUCH_LIGHT_PUNCH, damage: 4, duration: 0.2 },
-                'light_kick': { state: FighterState.CROUCH_LIGHT_KICK, damage: 4, duration: 0.2 },
-                'heavy_punch': { state: FighterState.CROUCH_HEAVY_PUNCH, damage: 8, duration: 0.3 },
-                'heavy_kick': { state: FighterState.CROUCH_HEAVY_KICK, damage: 8, duration: 0.35 }
-            };
-
-            const attackData = attacks[type];
-            if (!attackData) return;
-
-            this.changeState(attackData.state);
-            this.velocityX = 0;
-            this.attackDamage = attackData.damage;
-
-            const hitboxWidth = 50;
-            const hitboxHeight = 20;
-            const hitboxX = this.facingRight ?
-                this.x + this.width / 2 :
-                this.x - this.width / 2 - hitboxWidth;
-            const hitboxY = this.y - hitboxHeight;
-
-            this.attackHitbox = {
-                x: hitboxX,
-                y: hitboxY,
-                width: hitboxWidth,
-                height: hitboxHeight,
-                duration: attackData.duration,
-                active: true
-            };
-
-            setTimeout(() => {
-                if (this.state === attackData.state) {
-                    this.changeState(FighterState.CROUCH);
-                    this.attackHitbox = null;
-                }
-            }, attackData.duration * 1000);
-        }
-
-        performSpecialMove(moveName, attackType) {
-            this.specialMoveCooldown = 0.5;
-            this.changeState(FighterState.SPECIAL_MOVE);
-            this.velocityX = 0;
-
-            const isHeavy = attackType === 'heavy_punch' || attackType === 'heavy_kick';
-
-            if (moveName === 'hadouken') {
-                this.attackDamage = isHeavy ? 15 : 10;
-                const hitboxWidth = 60;
-                const hitboxHeight = 40;
-                const hitboxX = this.facingRight ?
-                    this.x + this.width / 2 :
-                    this.x - this.width / 2 - hitboxWidth;
-                const hitboxY = this.y - this.height / 2 - hitboxHeight / 2;
-
-                this.attackHitbox = {
-                    x: hitboxX,
-                    y: hitboxY,
-                    width: hitboxWidth,
-                    height: hitboxHeight,
-                    duration: 0.4,
-                    active: true,
-                    projectile: true
-                };
-
-                setTimeout(() => {
-                    if (this.state === FighterState.SPECIAL_MOVE) {
-                        this.changeState(FighterState.IDLE);
-                        this.attackHitbox = null;
-                    }
-                }, 400);
-            } else if (moveName === 'shoryuken') {
-                this.attackDamage = isHeavy ? 20 : 15;
-                this.velocityY = -800;
-                this.onGround = false;
-
-                const hitboxWidth = 50;
-                const hitboxHeight = 80;
-                const hitboxX = this.facingRight ?
-                    this.x :
-                    this.x - hitboxWidth;
-                const hitboxY = this.y - this.height - hitboxHeight;
-
-                this.attackHitbox = {
-                    x: hitboxX,
-                    y: hitboxY,
-                    width: hitboxWidth,
-                    height: hitboxHeight,
-                    duration: 0.5,
-                    active: true
-                };
-
-                setTimeout(() => {
-                    if (this.state === FighterState.SPECIAL_MOVE) {
-                        this.attackHitbox = null;
-                    }
-                }, 500);
-            }
-
-            this.energy = Math.min(this.maxEnergy, this.energy + 10);
+            const attacks = { 'light_punch': { state: FighterState.CROUCH_LIGHT_PUNCH, damage: 4, duration: 0.2 }, 'light_kick': { state: FighterState.CROUCH_LIGHT_KICK, damage: 4, duration: 0.2 }, 'heavy_punch': { state: FighterState.CROUCH_HEAVY_PUNCH, damage: 8, duration: 0.3 }, 'heavy_kick': { state: FighterState.CROUCH_HEAVY_KICK, damage: 8, duration: 0.35 } };
+            const a = attacks[type]; if (!a) return;
+            this.changeState(a.state); this.velocityX = 0; this.attackDamage = a.damage;
+            const hw = 50, hh = 20;
+            this.attackHitbox = { x: this.facingRight ? this.x + this.width / 2 : this.x - this.width / 2 - hw, y: this.y - hh, width: hw, height: hh, duration: a.duration, active: true };
+            setTimeout(() => { if (this.state === a.state) { this.changeState(FighterState.CROUCH); this.attackHitbox = null; } }, a.duration * 1000);
         }
     }
 
     // ==================== Character Data ====================
     const CHARACTER_LIST = [
-        { id: 'kyo', name: '草薙京', nameEn: 'Kyo', color: '#fff', team: '日本队' },
-        { id: 'iori', name: '八神庵', nameEn: 'Iori', color: '#90f', team: '97特别队' },
-        { id: 'terry', name: '特瑞', nameEn: 'Terry', color: '#f90', team: '饿狼队' },
-        { id: 'andy', name: '安迪', nameEn: 'Andy', color: '#ff0', team: '饿狼队' },
-        { id: 'joe', name: '东丈', nameEn: 'Joe', color: '#0ff', team: '饿狼队' },
-        { id: 'ryo', name: '坂崎良', nameEn: 'Ryo', color: '#f00', team: '龙虎队' },
-        { id: 'robert', name: '罗伯特', nameEn: 'Robert', color: '#00f', team: '龙虎队' },
-        { id: 'athena', name: '麻宫雅典娜', nameEn: 'Athena', color: '#f0f', team: '超能力队' },
-        { id: 'mai', name: '不知火舞', nameEn: 'Mai', color: '#f66', team: '女格斗家队' },
-        { id: 'leona', name: '莉安娜', nameEn: 'Leona', color: '#06f', team: '怒队' }
+        { id: 'kyo', name: '草薙京', color: '#fff', team: '日本队' },
+        { id: 'iori', name: '八神庵', color: '#90f', team: '97特别队' },
+        { id: 'terry', name: '特瑞', color: '#f90', team: '饿狼队' },
+        { id: 'andy', name: '安迪', color: '#ff0', team: '饿狼队' },
+        { id: 'joe', name: '东丈', color: '#0ff', team: '饿狼队' },
+        { id: 'ryo', name: '坂崎良', color: '#f00', team: '龙虎队' },
+        { id: 'robert', name: '罗伯特', color: '#00f', team: '龙虎队' },
+        { id: 'athena', name: '雅典娜', color: '#f0f', team: '超能力队' },
+        { id: 'mai', name: '不知火舞', color: '#f66', team: '女格斗家队' },
+        { id: 'leona', name: '莉安娜', color: '#06f', team: '怒队' }
     ];
-
-    const CHARACTER_DATA = {
-        'kyo': { name: '草薙京', health: 100, walkSpeed: 220, jumpForce: -620 },
-        'iori': { name: '八神庵', health: 95, walkSpeed: 240, jumpForce: -600 },
-        'terry': { name: '特瑞', health: 105, walkSpeed: 200, jumpForce: -640 },
-        'default': { health: 100, walkSpeed: 200, jumpForce: -600 }
-    };
 
     // ==================== Combat System ====================
     class CombatSystem {
-        constructor() {
-            this.hitParticles = [];
+        update(dt, f1, f2) {
+            this.checkHit(f1, f2); this.checkHit(f2, f1);
+            this.checkProjectileHit(f1, f2); this.checkProjectileHit(f2, f1);
+            this.resolvePush(f1, f2);
         }
-
-        update(dt, fighter1, fighter2) {
-            this.checkAttackHit(fighter1, fighter2);
-            this.checkAttackHit(fighter2, fighter1);
-            this.updateParticles(dt);
-            this.resolvePush(fighter1, fighter2);
-        }
-
-        checkAttackHit(attacker, defender) {
+        checkHit(attacker, defender) {
             if (!attacker.attackHitbox || !attacker.attackHitbox.active) return;
-
-            const hitbox = attacker.attackHitbox;
-            const hurtbox = {
-                x: defender.x - defender.width / 2,
-                y: defender.y - defender.height,
-                width: defender.width,
-                height: defender.height
-            };
-
-            if (this.checkBoxCollision(hitbox, hurtbox)) {
+            const hb = attacker.attackHitbox;
+            const hurt = { x: defender.x - defender.width / 2, y: defender.y - defender.height, width: defender.width, height: defender.height };
+            if (this.boxCollide(hb, hurt)) {
                 attacker.attackHitbox.active = false;
-
+                const hitX = (Math.max(hb.x, hurt.x) + Math.min(hb.x + hb.width, hurt.x + hurt.width)) / 2;
+                const hitY = (Math.max(hb.y, hurt.y) + Math.min(hb.y + hb.height, hurt.y + hurt.height)) / 2;
                 if (this.isBlocking(defender, attacker)) {
-                    defender.block(0.2);
-                    defender.energy = Math.min(defender.maxEnergy, defender.energy + 5);
-                    this.createBlockEffect(hitbox.x + hitbox.width / 2, hitbox.y + hitbox.height / 2);
+                    defender.block(0.2); defender.energy = Math.min(defender.maxEnergy, defender.energy + 5);
+                    vfxManager.addEffect(hitX, hitY, 'block', '#0af', 0.3); audioManager.playBlock();
                 } else {
-                    let damage = attacker.attackDamage;
-                    if (attacker.comboCount > 0) {
-                        damage *= Math.pow(0.8, attacker.comboCount);
-                    }
-                    damage = Math.round(damage);
-
-                    defender.takeDamage(damage, hitbox.hitstun || 0.3);
-                    attacker.comboCount++;
-                    attacker.comboTimer = 1;
+                    let dmg = attacker.attackDamage; if (attacker.comboCount > 0) dmg *= Math.pow(0.8, attacker.comboCount); dmg = Math.round(dmg);
+                    defender.takeDamage(dmg, hb.hitstun || 0.3); attacker.comboCount++; attacker.comboTimer = 1;
                     attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + 10);
                     defender.energy = Math.min(defender.maxEnergy, defender.energy + 15);
-
-                    this.createHitEffect(hitbox.x + hitbox.width / 2, hitbox.y + hitbox.height / 2);
+                    vfxManager.addEffect(hitX, hitY, 'hit', '#ff0', 0.4); audioManager.playHit();
                 }
             }
         }
-
+        checkProjectileHit(attacker, defender) {
+            for (let i = vfxManager.projectiles.length - 1; i >= 0; i--) {
+                const p = vfxManager.projectiles[i]; if (p.owner !== attacker || !p.active) continue;
+                const hurt = { x: defender.x - defender.width / 2, y: defender.y - defender.height, width: defender.width, height: defender.height };
+                if (p.x > hurt.x && p.x < hurt.x + hurt.width && p.y > hurt.y && p.y < hurt.y + hurt.height) {
+                    p.active = false; vfxManager.projectiles.splice(i, 1);
+                    if (this.isBlocking(defender, attacker)) { defender.block(0.3); vfxManager.addEffect(p.x, p.y, 'block', '#0af', 0.4); audioManager.playBlock(); }
+                    else { defender.takeDamage(p.damage, 0.4); vfxManager.addEffect(p.x, p.y, 'hit', '#0ff', 0.5); audioManager.playHit(); }
+                }
+            }
+        }
         isBlocking(defender, attacker) {
             if (!defender.canAct()) return false;
-            const attackerOnRight = attacker.x > defender.x;
-            const blockingRight = defender.facingRight && inputManager.isPressed('ArrowLeft');
-            const blockingLeft = !defender.facingRight && inputManager.isPressed('ArrowRight');
-            return (attackerOnRight && blockingLeft) || (!attackerOnRight && blockingRight);
+            const atkRight = attacker.x > defender.x;
+            return (atkRight && defender.facingRight && inputManager.isPressed('ArrowLeft')) || (!atkRight && !defender.facingRight && inputManager.isPressed('ArrowRight'));
         }
-
-        checkBoxCollision(box1, box2) {
-            return box1.x < box2.x + box2.width &&
-                   box1.x + box1.width > box2.x &&
-                   box1.y < box2.y + box2.height &&
-                   box1.y + box1.height > box2.y;
-        }
-
-        resolvePush(fighter1, fighter2) {
-            const minDist = (fighter1.width + fighter2.width) / 2;
-            const dist = fighter1.x - fighter2.x;
-            if (Math.abs(dist) < minDist) {
-                const push = (minDist - Math.abs(dist)) / 2;
-                if (dist > 0) {
-                    fighter1.x += push;
-                    fighter2.x -= push;
-                } else {
-                    fighter1.x -= push;
-                    fighter2.x += push;
-                }
-            }
-        }
-
-        createHitEffect(x, y) {
-            for (let i = 0; i < 8; i++) {
-                this.hitParticles.push({
-                    x, y,
-                    vx: (Math.random() - 0.5) * 200,
-                    vy: (Math.random() - 0.5) * 200,
-                    life: 0.5, maxLife: 0.5,
-                    color: '#ff0',
-                    size: Math.random() * 5 + 3
-                });
-            }
-        }
-
-        createBlockEffect(x, y) {
-            for (let i = 0; i < 4; i++) {
-                this.hitParticles.push({
-                    x, y,
-                    vx: (Math.random() - 0.5) * 100,
-                    vy: (Math.random() - 0.5) * 100,
-                    life: 0.3, maxLife: 0.3,
-                    color: '#0af',
-                    size: Math.random() * 4 + 2
-                });
-            }
-        }
-
-        updateParticles(dt) {
-            for (let i = this.hitParticles.length - 1; i >= 0; i--) {
-                const p = this.hitParticles[i];
-                p.x += p.vx * dt;
-                p.y += p.vy * dt;
-                p.life -= dt;
-                if (p.life <= 0) {
-                    this.hitParticles.splice(i, 1);
-                }
-            }
-        }
-
-        renderParticles(ctx) {
-            for (const p of this.hitParticles) {
-                ctx.globalAlpha = p.life / p.maxLife;
-                ctx.fillStyle = p.color;
-                ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
-            }
-            ctx.globalAlpha = 1;
+        boxCollide(a, b) { return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y; }
+        resolvePush(f1, f2) {
+            const minD = (f1.width + f2.width) / 2, d = f1.x - f2.x;
+            if (Math.abs(d) < minD) { const push = (minD - Math.abs(d)) / 2; if (d > 0) { f1.x += push; f2.x -= push; } else { f1.x -= push; f2.x += push; } }
         }
     }
 
     // ==================== AI Controller ====================
     class AIController {
-        constructor(difficulty = 1) {
-            this.difficulty = difficulty;
-            this.decisionTimer = 0;
-            this.decisionInterval = 0.5 / difficulty;
-            this.currentAction = null;
-            this.actionTimer = 0;
+        constructor(diff = 1) { this.diff = diff; this.decTimer = 0; this.decInterval = 0.5 / diff; this.action = null; this.actTimer = 0; }
+        update(dt, fighter, opp) {
+            this.decTimer -= dt; if (this.decTimer <= 0) { this.decide(fighter, opp); this.decTimer = this.decInterval + Math.random() * 0.2; }
+            this.exec(dt, fighter, opp);
         }
-
-        update(dt, fighter, opponent) {
-            this.decisionTimer -= dt;
-            if (this.decisionTimer <= 0) {
-                this.makeDecision(fighter, opponent);
-                this.decisionTimer = this.decisionInterval + Math.random() * 0.2;
-            }
-            this.executeAction(dt, fighter, opponent);
+        decide(f, o) {
+            const dist = Math.abs(f.x - o.x), r = Math.random();
+            if (dist > 300) this.action = r < 0.3 * this.diff ? 'special' : 'approach';
+            else if (dist > 150) this.action = r < 0.4 ? 'attack' : r < 0.6 && o.isAttacking() ? 'block' : 'approach';
+            else this.action = r < 0.5 ? 'attack' : r < 0.7 ? 'block' : 'retreat';
+            this.actTimer = 0.3 + Math.random() * 0.3;
         }
-
-        makeDecision(fighter, opponent) {
-            const dist = Math.abs(fighter.x - opponent.x);
-            const rand = Math.random();
-
-            if (dist > 300) {
-                if (rand < 0.3 * this.difficulty) {
-                    this.currentAction = 'special_move';
-                } else {
-                    this.currentAction = 'approach';
-                }
-            } else if (dist > 150) {
-                if (rand < 0.4) {
-                    this.currentAction = 'attack';
-                } else if (rand < 0.6 && opponent.isAttacking()) {
-                    this.currentAction = 'block';
-                } else {
-                    this.currentAction = 'approach';
-                }
-            } else {
-                if (rand < 0.5) {
-                    this.currentAction = 'attack';
-                } else if (rand < 0.7) {
-                    this.currentAction = 'block';
-                } else {
-                    this.currentAction = 'retreat';
-                }
-            }
-            this.actionTimer = 0.3 + Math.random() * 0.3;
-        }
-
-        executeAction(dt, fighter, opponent) {
-            this.actionTimer -= dt;
-            if (!fighter.canAct()) return;
-
-            const toOpponent = opponent.x > fighter.x ? 1 : -1;
-
-            switch (this.currentAction) {
-                case 'approach':
-                    fighter.velocityX = fighter.walkSpeed * toOpponent;
-                    fighter.changeState(toOpponent === (fighter.facingRight ? 1 : -1) ?
-                        FighterState.WALK_FORWARD : FighterState.WALK_BACK);
-                    break;
-                case 'retreat':
-                    fighter.velocityX = fighter.walkSpeed * -toOpponent;
-                    fighter.changeState(FighterState.WALK_BACK);
-                    break;
-                case 'attack':
-                    const dist = Math.abs(fighter.x - opponent.x);
-                    if (dist < 100) {
-                        const attacks = ['light_punch', 'light_kick', 'heavy_punch', 'heavy_kick'];
-                        fighter.performAttack(attacks[Math.floor(Math.random() * attacks.length)]);
-                    } else if (dist < 200) {
-                        fighter.performSpecialMove('hadouken', 'light_punch');
-                    }
-                    this.currentAction = null;
-                    break;
-                case 'block':
-                    fighter.velocityX = 0;
-                    fighter.changeState(FighterState.STAND_BLOCK);
-                    break;
-                case 'special_move':
-                    fighter.performSpecialMove('hadouken', 'heavy_punch');
-                    this.currentAction = null;
-                    break;
-            }
-
-            if (this.actionTimer <= 0) {
-                this.currentAction = null;
-                fighter.velocityX = 0;
-                if (fighter.state === FighterState.WALK_FORWARD ||
-                    fighter.state === FighterState.WALK_BACK ||
-                    fighter.state === FighterState.STAND_BLOCK) {
-                    fighter.changeState(FighterState.IDLE);
-                }
-            }
+        exec(dt, f, o) {
+            this.actTimer -= dt; if (!f.canAct()) return;
+            const dir = o.x > f.x ? 1 : -1;
+            if (this.action === 'approach') { f.velocityX = f.walkSpeed * dir; f.changeState(dir === (f.facingRight ? 1 : -1) ? FighterState.WALK_FORWARD : FighterState.WALK_BACK); }
+            else if (this.action === 'retreat') { f.velocityX = f.walkSpeed * -dir; f.changeState(FighterState.WALK_BACK); }
+            else if (this.action === 'attack') { const d = Math.abs(f.x - o.x); if (d < 100) f.performAttack(['light_punch', 'light_kick', 'heavy_punch', 'heavy_kick'][Math.floor(Math.random() * 4)]); else if (d < 200) f.performSpecialMove('hadouken', 'light_punch'); this.action = null; }
+            else if (this.action === 'block') { f.velocityX = 0; f.changeState(FighterState.STAND_BLOCK); }
+            else if (this.action === 'special') { f.performSpecialMove('hadouken', 'heavy_punch'); this.action = null; }
+            if (this.actTimer <= 0) { this.action = null; f.velocityX = 0; if ([FighterState.WALK_FORWARD, FighterState.WALK_BACK, FighterState.STAND_BLOCK].includes(f.state)) f.changeState(FighterState.IDLE); }
         }
     }
 
     // ==================== Audio Manager ====================
     class AudioManager {
-        constructor() {
-            this.audioCtx = null;
-            this.enabled = true;
-        }
-
-        init() {
-            try {
-                this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            } catch (e) {
-                this.enabled = false;
-            }
-        }
-
-        playTone(frequency, duration, type = 'square') {
-            if (!this.enabled || !this.audioCtx) return;
-            const oscillator = this.audioCtx.createOscillator();
-            const gainNode = this.audioCtx.createGain();
-            oscillator.connect(gainNode);
-            gainNode.connect(this.audioCtx.destination);
-            oscillator.frequency.value = frequency;
-            oscillator.type = type;
-            gainNode.gain.setValueAtTime(0.3, this.audioCtx.currentTime);
-            gainNode.gain.exponentialRampToValueAtTime(0.01, this.audioCtx.currentTime + duration);
-            oscillator.start();
-            oscillator.stop(this.audioCtx.currentTime + duration);
-        }
-
-        playHit() {
-            this.playTone(200, 0.1, 'sawtooth');
-            setTimeout(() => this.playTone(150, 0.05, 'square'), 50);
-        }
-
-        playBlock() { this.playTone(300, 0.05, 'sine'); }
-
-        playSpecialMove() {
-            this.playTone(400, 0.15, 'sawtooth');
-            setTimeout(() => this.playTone(600, 0.1, 'sine'), 100);
-        }
-
-        playKO() {
-            this.playTone(100, 0.3, 'sawtooth');
-            setTimeout(() => this.playTone(80, 0.4, 'square'), 200);
-        }
-
-        playMenuSelect() { this.playTone(500, 0.05, 'sine'); }
+        constructor() { this.ctx = null; this.enabled = true; }
+        init() { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.enabled = false; } }
+        play(freq, dur, type = 'square') { if (!this.enabled || !this.ctx) return; const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.connect(g); g.connect(this.ctx.destination); o.frequency.value = freq; o.type = type; g.gain.setValueAtTime(0.3, this.ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + dur); o.start(); o.stop(this.ctx.currentTime + dur); }
+        playHit() { this.play(200, 0.1, 'sawtooth'); setTimeout(() => this.play(150, 0.05, 'square'), 50); }
+        playBlock() { this.play(300, 0.05, 'sine'); }
+        playSpecialMove() { this.play(400, 0.15, 'sawtooth'); setTimeout(() => this.play(600, 0.1, 'sine'), 100); }
+        playKO() { this.play(100, 0.3, 'sawtooth'); setTimeout(() => this.play(80, 0.4, 'square'), 200); }
+        playMenuSelect() { this.play(500, 0.05, 'sine'); }
     }
-
     const audioManager = new AudioManager();
 
     // ==================== Fight Scene ====================
     class FightScene extends Scene {
-        constructor(game, p1Char, p2Char) {
-            super(game);
-            this.p1Char = p1Char || CHARACTER_LIST[0];
-            this.p2Char = p2Char || CHARACTER_LIST[1];
-        }
-
+        constructor(game, p1, p2) { super(game); this.p1Char = p1 || CHARACTER_LIST[0]; this.p2Char = p2 || CHARACTER_LIST[1]; }
         init() {
-
-            this.player1 = new PlayerFighter(200, 400, true, this.p1Char.color);
-            this.player2 = new Fighter(600, 400, false, this.p2Char.color);
-            this.aiController = new AIController(2);
-            this.combatSystem = new CombatSystem();
-
-            this.roundTimer = 99;
-            this.roundStartTimer = 3;
-            this.roundNumber = 1;
-            this.p1Wins = 0;
-            this.p2Wins = 0;
-            this.state = 'round_start';
-            this.announceText = '';
-            this.announceTimer = 0;
+            this.player1 = new PlayerFighter(200, 400, true, this.p1Char.color, this.p1Char.id);
+            this.player2 = new Fighter(600, 400, false, this.p2Char.color, this.p2Char.id);
+            this.ai = new AIController(2); this.combat = new CombatSystem();
+            this.timer = 99; this.roundTimer = 3; this.round = 1; this.p1w = 0; this.p2w = 0;
+            this.state = 'round_start'; this.announce = ''; this.annTimer = 0;
+            this.bgParticles = Array.from({length: 30}, () => ({ x: Math.random() * 800, y: Math.random() * 400, vy: Math.random() * 10 + 5, size: Math.random() * 3 + 1 }));
         }
-
         update(dt) {
-            switch (this.state) {
-                case 'round_start':
-                    this.roundStartTimer -= dt;
-                    if (this.roundStartTimer <= 2) this.announceText = 'ROUND ' + this.roundNumber;
-                    if (this.roundStartTimer <= 1) this.announceText = 'FIGHT!';
-                    if (this.roundStartTimer <= 0) {
-                        this.state = 'fighting';
-                        this.announceText = '';
-                    }
-                    break;
-
-                case 'fighting':
-                    this.roundTimer -= dt;
-                    this.player1.update(dt);
-                    this.aiController.update(dt, this.player2, this.player1);
-                    this.player2.update(dt);
-                    this.updateFacing();
-                    this.combatSystem.update(dt, this.player1, this.player2);
-
-                    if (this.player1.health <= 0 || this.player2.health <= 0 || this.roundTimer <= 0) {
-                        this.state = 'round_end';
-                        if (this.player1.health <= 0) {
-                            this.p2Wins++;
-                            this.announceText = 'K.O.!';
-                        } else if (this.player2.health <= 0) {
-                            this.p1Wins++;
-                            this.announceText = 'K.O.!';
-                        } else {
-                            this[this.player1.health >= this.player2.health ? 'p1Wins' : 'p2Wins']++;
-                            this.announceText = 'TIME UP!';
-                        }
-                        this.announceTimer = 2;
-                        audioManager.playKO();
-                    }
-                    break;
-
-                case 'round_end':
-                    this.announceTimer -= dt;
-                    if (this.announceTimer <= 0) {
-                        if (this.p1Wins >= 2 || this.p2Wins >= 2) {
-                            this.state = 'match_end';
-                            this.announceText = (this.p1Wins >= 2 ? 'PLAYER1' : 'PLAYER2') + ' WINS!';
-                            this.announceTimer = 3;
-                        } else {
-                            this.roundNumber++;
-                            this.resetRound();
-                            this.state = 'round_start';
-                            this.roundStartTimer = 3;
-                        }
-                    }
-                    break;
-
-                case 'match_end':
-                    this.announceTimer -= dt;
-                    if (this.announceTimer <= 0) {
-                        game.setScene(new MenuScene(game));
-                    }
-                    break;
-            }
+            for (const p of this.bgParticles) { p.y += p.vy * dt; if (p.y > 400) { p.y = 0; p.x = Math.random() * 800; } }
+            vfxManager.update(dt);
+            if (this.state === 'round_start') {
+                this.roundTimer -= dt;
+                if (this.roundTimer <= 2) this.announce = 'ROUND ' + this.round;
+                if (this.roundTimer <= 1) this.announce = 'FIGHT!';
+                if (this.roundTimer <= 0) { this.state = 'fighting'; this.announce = ''; }
+            } else if (this.state === 'fighting') {
+                this.timer -= dt; this.player1.update(dt); this.ai.update(dt, this.player2, this.player1); this.player2.update(dt);
+                if (this.player1.x < this.player2.x) { this.player1.facingRight = true; this.player2.facingRight = false; }
+                else { this.player1.facingRight = false; this.player2.facingRight = true; }
+                this.combat.update(dt, this.player1, this.player2);
+                if (this.player1.health <= 0 || this.player2.health <= 0 || this.timer <= 0) {
+                    this.state = 'round_end';
+                    if (this.player1.health <= 0) { this.p2w++; this.announce = 'K.O.!'; }
+                    else if (this.player2.health <= 0) { this.p1w++; this.announce = 'K.O.!'; }
+                    else { this[this.player1.health >= this.player2.health ? 'p1w' : 'p2w']++; this.announce = 'TIME UP!'; }
+                    this.annTimer = 2; audioManager.playKO();
+                }
+            } else if (this.state === 'round_end') {
+                this.annTimer -= dt;
+                if (this.annTimer <= 0) {
+                    if (this.p1w >= 2 || this.p2w >= 2) { this.state = 'match_end'; this.announce = (this.p1w >= 2 ? 'PLAYER1' : 'PLAYER2') + ' WINS!'; this.annTimer = 3; }
+                    else { this.round++; this.resetRound(); this.state = 'round_start'; this.roundTimer = 3; }
+                }
+            } else if (this.state === 'match_end') { this.annTimer -= dt; if (this.annTimer <= 0) game.setScene(new MenuScene(game)); }
         }
-
-        updateFacing() {
-            if (this.player1.x < this.player2.x) {
-                this.player1.facingRight = true;
-                this.player2.facingRight = false;
-            } else {
-                this.player1.facingRight = false;
-                this.player2.facingRight = true;
-            }
-        }
-
         resetRound() {
-            this.player1.x = 200; this.player1.y = 400;
-            this.player1.health = this.player1.maxHealth;
-            this.player1.energy = 0;
-            this.player1.changeState(FighterState.IDLE);
-            this.player2.x = 600; this.player2.y = 400;
-            this.player2.health = this.player2.maxHealth;
-            this.player2.energy = 0;
-            this.player2.changeState(FighterState.IDLE);
-            this.roundTimer = 99;
+            this.player1.x = 200; this.player1.y = 400; this.player1.health = 100; this.player1.energy = 0; this.player1.changeState(FighterState.IDLE);
+            this.player2.x = 600; this.player2.y = 400; this.player2.health = 100; this.player2.energy = 0; this.player2.changeState(FighterState.IDLE);
+            this.timer = 99;
         }
-
         render(ctx) {
-            this.renderBackground(ctx);
-            this.player1.render(ctx);
-            this.player2.render(ctx);
-            this.combatSystem.renderParticles(ctx);
-            this.renderUI(ctx);
-            if (this.announceText) this.renderAnnouncement(ctx);
+            this.renderBG(ctx); this.player1.render(ctx); this.player2.render(ctx);
+            vfxManager.render(ctx); this.renderUI(ctx); if (this.announce) this.renderAnnounce(ctx);
         }
-
-        renderBackground(ctx) {
-            const gradient = ctx.createLinearGradient(0, 0, 0, 600);
-            gradient.addColorStop(0, '#1a0a2e');
-            gradient.addColorStop(0.5, '#2d1b4e');
-            gradient.addColorStop(1, '#0d0015');
-            ctx.fillStyle = gradient;
-            ctx.fillRect(0, 0, 800, 600);
-            ctx.fillStyle = '#333';
-            ctx.fillRect(0, 400, 800, 200);
-            ctx.strokeStyle = '#555';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(0, 400);
-            ctx.lineTo(800, 400);
-            ctx.stroke();
+        renderBG(ctx) {
+            const g = ctx.createLinearGradient(0, 0, 0, 600);
+            g.addColorStop(0, '#1a0a2e'); g.addColorStop(0.5, '#2d1b4e'); g.addColorStop(1, '#0d0015');
+            ctx.fillStyle = g; ctx.fillRect(0, 0, 800, 600);
+            // 背景粒子
+            ctx.fillStyle = 'rgba(255,255,255,0.3)';
+            for (const p of this.bgParticles) ctx.fillRect(p.x, p.y, p.size, p.size);
+            // 地面
+            ctx.fillStyle = '#2a1a3e'; ctx.fillRect(0, 400, 800, 200);
+            ctx.strokeStyle = '#4a2a6e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(0, 400); ctx.lineTo(800, 400); ctx.stroke();
+            // 地面纹理
+            ctx.strokeStyle = 'rgba(100,50,150,0.3)'; ctx.lineWidth = 1;
+            for (let i = 0; i < 10; i++) { ctx.beginPath(); ctx.moveTo(i * 80, 400); ctx.lineTo(i * 80 + 40, 600); ctx.stroke(); }
         }
-
         renderUI(ctx) {
-            // Character names
-            ctx.fillStyle = '#fff';
-            ctx.font = '16px Arial';
-            ctx.textAlign = 'left';
-            ctx.fillText(this.p1Char.name, 20, 15);
-            ctx.textAlign = 'right';
-            ctx.fillText(this.p2Char.name, 780, 15);
-
-            // Health bars
-            this.drawHealthBar(ctx, 20, 25, 300, this.player1.health, this.player1.maxHealth);
-            this.drawHealthBar(ctx, 480, 25, 300, this.player2.health, this.player2.maxHealth);
-
-            // Energy bars
-            this.drawEnergyBar(ctx, 20, 60, 200, this.player1.energy, this.player1.maxEnergy);
-            this.drawEnergyBar(ctx, 580, 60, 200, this.player2.energy, this.player2.maxEnergy);
-
-            // Timer
-            ctx.fillStyle = '#fff';
-            ctx.font = 'bold 36px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillText(Math.ceil(this.roundTimer).toString(), 400, 50);
-
-            // Round indicator
-            ctx.font = '18px Arial';
-            ctx.fillText(`Round ${this.roundNumber}`, 400, 80);
-
-            // Win marks
-            ctx.font = '20px Arial';
-            ctx.textAlign = 'left';
-            ctx.fillStyle = '#ff0';
-            for (let i = 0; i < this.p1Wins; i++) ctx.fillText('★', 20 + i * 25, 100);
-            ctx.textAlign = 'right';
-            for (let i = 0; i < this.p2Wins; i++) ctx.fillText('★', 780 - i * 25, 100);
-
-            // Combo display
-            if (this.player1.comboCount > 1) {
-                ctx.fillStyle = '#ff0';
-                ctx.font = 'bold 24px Arial';
-                ctx.textAlign = 'left';
-                ctx.fillText(`${this.player1.comboCount} HIT COMBO!`, 20, 140);
-            }
+            ctx.fillStyle = '#fff'; ctx.font = '16px Arial'; ctx.textAlign = 'left'; ctx.fillText(this.p1Char.name, 20, 15); ctx.textAlign = 'right'; ctx.fillText(this.p2Char.name, 780, 15);
+            this.drawHP(ctx, 20, 25, 300, this.player1.health, 100); this.drawHP(ctx, 480, 25, 300, this.player2.health, 100);
+            this.drawEP(ctx, 20, 60, 200, this.player1.energy, 100); this.drawEP(ctx, 580, 60, 200, this.player2.energy, 100);
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 36px Arial'; ctx.textAlign = 'center'; ctx.fillText(Math.ceil(this.timer).toString(), 400, 50);
+            ctx.font = '18px Arial'; ctx.fillText('Round ' + this.round, 400, 80);
+            ctx.font = '20px Arial'; ctx.textAlign = 'left'; ctx.fillStyle = '#ff0'; for (let i = 0; i < this.p1w; i++) ctx.fillText('★', 20 + i * 25, 100);
+            ctx.textAlign = 'right'; for (let i = 0; i < this.p2w; i++) ctx.fillText('★', 780 - i * 25, 100);
+            if (this.player1.comboCount > 1) { ctx.fillStyle = '#ff0'; ctx.font = 'bold 24px Arial'; ctx.textAlign = 'left'; ctx.fillText(this.player1.comboCount + ' HIT!', 20, 140); }
         }
-
-        drawHealthBar(ctx, x, y, width, current, max) {
-            ctx.fillStyle = '#333';
-            ctx.fillRect(x, y, width, 25);
-            const ratio = current / max;
-            ctx.fillStyle = ratio > 0.5 ? '#0f0' : (ratio > 0.25 ? '#ff0' : '#f00');
-            ctx.fillRect(x, y, width * ratio, 25);
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(x, y, width, 25);
+        drawHP(ctx, x, y, w, cur, max) {
+            ctx.fillStyle = '#333'; ctx.fillRect(x, y, w, 25);
+            const r = cur / max; ctx.fillStyle = r > 0.5 ? '#0f0' : r > 0.25 ? '#ff0' : '#f00'; ctx.fillRect(x, y, w * r, 25);
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(x, y, w, 25);
         }
-
-        drawEnergyBar(ctx, x, y, width, current, max) {
-            ctx.fillStyle = '#222';
-            ctx.fillRect(x, y, width, 10);
-            const ratio = current / max;
-            ctx.fillStyle = ratio >= 1 ? '#ff0' : '#0af';
-            ctx.fillRect(x, y, width * ratio, 10);
-            ctx.strokeStyle = '#fff';
-            ctx.lineWidth = 1;
-            ctx.strokeRect(x, y, width, 10);
+        drawEP(ctx, x, y, w, cur, max) {
+            ctx.fillStyle = '#222'; ctx.fillRect(x, y, w, 10);
+            const r = cur / max; ctx.fillStyle = r >= 1 ? '#ff0' : '#0af'; ctx.fillRect(x, y, w * r, 10);
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, 10);
         }
-
-        renderAnnouncement(ctx) {
-            ctx.save();
-            ctx.fillStyle = 'rgba(0,0,0,0.7)';
-            ctx.fillRect(0, 250, 800, 100);
-            ctx.fillStyle = '#ff0';
-            ctx.font = 'bold 48px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillText(this.announceText, 400, 315);
-            ctx.restore();
+        renderAnnounce(ctx) {
+            ctx.save(); ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(0, 250, 800, 100);
+            ctx.fillStyle = '#ff0'; ctx.font = 'bold 48px Arial'; ctx.textAlign = 'center'; ctx.fillText(this.announce, 400, 315); ctx.restore();
         }
     }
 
     // ==================== Select Scene ====================
     class SelectScene extends Scene {
-        init() {
-            this.cursorP1 = { row: 0, col: 0 };
-            this.p1Selected = false;
-            this.p2Selected = false;
-            this.p1Character = null;
-            this.p2Character = null;
-            this.cols = 5;
-            this.rows = Math.ceil(CHARACTER_LIST.length / this.cols);
-            this.selectTimer = 0;
-        }
-
+        init() { this.cur = { r: 0, c: 0 }; this.p1s = false; this.p2s = false; this.p1c = null; this.p2c = null; this.cols = 5; this.rows = 2; this.timer = 0; this.previewAnim = 0; }
         update(dt) {
-            if (!this.p1Selected) {
-                if (inputManager.isPressed('ArrowUp')) {
-                    this.cursorP1.row = Math.max(0, this.cursorP1.row - 1);
-                    inputManager.keys['ArrowUp'] = false;
-                }
-                if (inputManager.isPressed('ArrowDown')) {
-                    this.cursorP1.row = Math.min(this.rows - 1, this.cursorP1.row + 1);
-                    inputManager.keys['ArrowDown'] = false;
-                }
-                if (inputManager.isPressed('ArrowLeft')) {
-                    this.cursorP1.col = Math.max(0, this.cursorP1.col - 1);
-                    inputManager.keys['ArrowLeft'] = false;
-                }
-                if (inputManager.isPressed('ArrowRight')) {
-                    this.cursorP1.col = Math.min(this.cols - 1, this.cursorP1.col + 1);
-                    inputManager.keys['ArrowRight'] = false;
-                }
-                if (inputManager.isPressed('Enter')) {
-                    const idx = this.cursorP1.row * this.cols + this.cursorP1.col;
-                    if (idx < CHARACTER_LIST.length) {
-                        this.p1Character = CHARACTER_LIST[idx];
-                        this.p1Selected = true;
-                        audioManager.playMenuSelect();
-                    }
-                    inputManager.keys['Enter'] = false;
-                }
+            this.previewAnim += dt;
+            if (!this.p1s) {
+                if (inputManager.isPressed('ArrowUp')) { this.cur.r = Math.max(0, this.cur.r - 1); inputManager.keys['ArrowUp'] = false; }
+                if (inputManager.isPressed('ArrowDown')) { this.cur.r = Math.min(this.rows - 1, this.cur.r + 1); inputManager.keys['ArrowDown'] = false; }
+                if (inputManager.isPressed('ArrowLeft')) { this.cur.c = Math.max(0, this.cur.c - 1); inputManager.keys['ArrowLeft'] = false; }
+                if (inputManager.isPressed('ArrowRight')) { this.cur.c = Math.min(this.cols - 1, this.cur.c + 1); inputManager.keys['ArrowRight'] = false; }
+                if (inputManager.isPressed('Enter')) { const idx = this.cur.r * this.cols + this.cur.c; if (idx < CHARACTER_LIST.length) { this.p1c = CHARACTER_LIST[idx]; this.p1s = true; audioManager.playMenuSelect(); } inputManager.keys['Enter'] = false; }
             }
-
-            if (this.p1Selected && !this.p2Selected) {
-                const randomIdx = Math.floor(Math.random() * CHARACTER_LIST.length);
-                this.p2Character = CHARACTER_LIST[randomIdx];
-                this.p2Selected = true;
-            }
-
-            if (this.p1Selected && this.p2Selected) {
-                this.selectTimer += dt;
-                if (this.selectTimer > 1.5) {
-                    game.setScene(new FightScene(game, this.p1Character, this.p2Character));
-                }
-            }
+            if (this.p1s && !this.p2s) { this.p2c = CHARACTER_LIST[Math.floor(Math.random() * CHARACTER_LIST.length)]; this.p2s = true; }
+            if (this.p1s && this.p2s) { this.timer += dt; if (this.timer > 1.5) game.setScene(new FightScene(game, this.p1c, this.p2c)); }
         }
-
         render(ctx) {
-            ctx.fillStyle = '#1a0a2e';
-            ctx.fillRect(0, 0, 800, 600);
-
-            ctx.fillStyle = '#ff0';
-            ctx.font = 'bold 32px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillText('选择角色', 400, 50);
-
-            const cellWidth = 120;
-            const cellHeight = 120;
-            const startX = (800 - this.cols * cellWidth) / 2;
-            const startY = 80;
-
+            ctx.fillStyle = '#1a0a2e'; ctx.fillRect(0, 0, 800, 600);
+            ctx.fillStyle = '#ff0'; ctx.font = 'bold 32px Arial'; ctx.textAlign = 'center'; ctx.fillText('选择角色', 400, 50);
+            const cw = 120, ch = 120, sx = (800 - this.cols * cw) / 2, sy = 80;
             for (let i = 0; i < CHARACTER_LIST.length; i++) {
-                const row = Math.floor(i / this.cols);
-                const col = i % this.cols;
-                const x = startX + col * cellWidth;
-                const y = startY + row * cellHeight;
-                const char = CHARACTER_LIST[i];
-
-                ctx.fillStyle = char.color;
-                ctx.fillRect(x + 5, y + 5, cellWidth - 10, cellHeight - 10);
-
-                ctx.fillStyle = '#fff';
-                ctx.font = '14px Arial';
-                ctx.textAlign = 'center';
-                ctx.fillText(char.name, x + cellWidth / 2, y + cellHeight - 10);
-
-                if (row === this.cursorP1.row && col === this.cursorP1.col) {
-                    ctx.strokeStyle = '#0f0';
-                    ctx.lineWidth = 3;
-                    ctx.strokeRect(x + 2, y + 2, cellWidth - 4, cellHeight - 4);
+                const r = Math.floor(i / this.cols), c = i % this.cols, x = sx + c * cw, y = sy + r * ch, ch2 = CHARACTER_LIST[i];
+                // 角色卡片背景
+                const cg = ctx.createLinearGradient(x, y, x, y + ch);
+                cg.addColorStop(0, ch2.color + '88'); cg.addColorStop(1, ch2.color + '22');
+                ctx.fillStyle = cg; this.drawRoundedRect(ctx, x + 3, y + 3, cw - 6, ch - 6, 8); ctx.fill();
+                ctx.strokeStyle = ch2.color; ctx.lineWidth = 2; this.drawRoundedRect(ctx, x + 3, y + 3, cw - 6, ch - 6, 8); ctx.stroke();
+                // 角色小人预览
+                this.renderMiniChar(ctx, x + cw / 2, y + ch - 30, ch2.color, ch2.id);
+                // 名字
+                ctx.fillStyle = '#fff'; ctx.font = '14px Arial'; ctx.textAlign = 'center'; ctx.fillText(ch2.name, x + cw / 2, y + ch - 8);
+                // 光标
+                if (r === this.cur.r && c === this.cur.c) {
+                    ctx.strokeStyle = '#0f0'; ctx.lineWidth = 3;
+                    const pulse = Math.sin(this.previewAnim * 5) * 2;
+                    ctx.strokeRect(x + pulse, y + pulse, cw - pulse * 2, ch - pulse * 2);
                 }
             }
-
-            if (this.p1Character) {
-                ctx.fillStyle = '#0f0';
-                ctx.font = '20px Arial';
-                ctx.textAlign = 'left';
-                ctx.fillText('P1: ' + this.p1Character.name, 20, 540);
-            }
-            if (this.p2Character) {
-                ctx.fillStyle = '#f00';
-                ctx.font = '20px Arial';
-                ctx.textAlign = 'right';
-                ctx.fillText('P2: ' + this.p2Character.name, 780, 540);
-            }
-
-            ctx.fillStyle = '#666';
-            ctx.font = '16px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillText('方向键移动 | Enter 选择', 400, 580);
+            if (this.p1c) { ctx.fillStyle = '#0f0'; ctx.font = '20px Arial'; ctx.textAlign = 'left'; ctx.fillText('P1: ' + this.p1c.name, 20, 540); }
+            if (this.p2c) { ctx.fillStyle = '#f00'; ctx.font = '20px Arial'; ctx.textAlign = 'right'; ctx.fillText('P2: ' + this.p2c.name, 780, 540); }
+            ctx.fillStyle = '#666'; ctx.font = '16px Arial'; ctx.textAlign = 'center'; ctx.fillText('方向键移动 | Enter 选择', 400, 580);
+        }
+        renderMiniChar(ctx, x, y, color, id) {
+            const sd = CHAR_SPRITES[id] || CHAR_SPRITES['kyo'];
+            ctx.fillStyle = sd.shirtColor; ctx.fillRect(x - 8, y - 25, 16, 20);
+            ctx.fillStyle = sd.pantsColor; ctx.fillRect(x - 7, y - 5, 14, 10);
+            ctx.fillStyle = sd.skinColor; ctx.beginPath(); ctx.arc(x, y - 32, 8, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = sd.hairColor; ctx.beginPath(); ctx.arc(x, y - 36, 7, Math.PI, 0); ctx.fill();
+        }
+        drawRoundedRect(ctx, x, y, w, h, r) {
+            ctx.beginPath(); ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
         }
     }
 
     // ==================== Game Class ====================
     class Game {
-        constructor(canvas) {
-            this.canvas = canvas;
-            this.ctx = canvas.getContext('2d');
-            this.width = canvas.width;
-            this.height = canvas.height;
-
-            this.scene = null;
-            this.lastTime = 0;
-            this.fps = 60;
-            this.frameTime = 1000 / this.fps;
-            this.accumulator = 0;
-            this.running = false;
-            this.paused = false;
-        }
-
-        setScene(scene) {
-            this.scene = scene;
-            if (this.scene && typeof this.scene.init === 'function') {
-                this.scene.init();
-            }
-        }
-
-        start() {
-            this.running = true;
-            this.lastTime = performance.now();
-            requestAnimationFrame((t) => this.loop(t));
-        }
-
-        loop(currentTime) {
+        constructor(canvas) { this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.width = canvas.width; this.height = canvas.height; this.scene = null; this.lastTime = 0; this.fps = 60; this.frameTime = 1000 / 60; this.accumulator = 0; this.running = false; this.paused = false; }
+        setScene(s) { this.scene = s; if (this.scene && typeof this.scene.init === 'function') this.scene.init(); }
+        start() { this.running = true; this.lastTime = performance.now(); requestAnimationFrame(t => this.loop(t)); }
+        loop(t) {
             if (!this.running) return;
-
-            if (this.paused) {
-                this.renderPaused();
-                requestAnimationFrame((t) => this.loop(t));
-                return;
-            }
-
-            const deltaTime = currentTime - this.lastTime;
-            this.lastTime = currentTime;
-            this.accumulator += deltaTime;
-
-            while (this.accumulator >= this.frameTime) {
-                this.update(this.frameTime / 1000);
-                this.accumulator -= this.frameTime;
-            }
-
-            this.render();
-            requestAnimationFrame((t) => this.loop(t));
+            if (this.paused) { this.renderPaused(); requestAnimationFrame(t2 => this.loop(t2)); return; }
+            const dt = t - this.lastTime; this.lastTime = t; this.accumulator += dt;
+            while (this.accumulator >= this.frameTime) { this.update(this.frameTime / 1000); this.accumulator -= this.frameTime; }
+            this.render(); requestAnimationFrame(t2 => this.loop(t2));
         }
-
-        update(dt) {
-            if (this.scene) {
-                this.scene.update(dt);
-            }
-        }
-
-        render() {
-            this.ctx.clearRect(0, 0, this.width, this.height);
-            if (this.scene) {
-                this.scene.render(this.ctx);
-            }
-        }
-
-        togglePause() {
-            this.paused = !this.paused;
-        }
-
+        update(dt) { if (this.scene) this.scene.update(dt); }
+        render() { this.ctx.clearRect(0, 0, this.width, this.height); if (this.scene) this.scene.render(this.ctx); }
+        togglePause() { this.paused = !this.paused; }
         renderPaused() {
-            this.ctx.fillStyle = 'rgba(0,0,0,0.5)';
-            this.ctx.fillRect(0, 0, this.width, this.height);
-            this.ctx.fillStyle = '#fff';
-            this.ctx.font = 'bold 48px Arial';
-            this.ctx.textAlign = 'center';
-            this.ctx.fillText('PAUSED', this.width / 2, this.height / 2);
-            this.ctx.font = '24px Arial';
-            this.ctx.fillText('按 P 继续', this.width / 2, this.height / 2 + 40);
+            this.ctx.fillStyle = 'rgba(0,0,0,0.5)'; this.ctx.fillRect(0, 0, this.width, this.height);
+            this.ctx.fillStyle = '#fff'; this.ctx.font = 'bold 48px Arial'; this.ctx.textAlign = 'center'; this.ctx.fillText('PAUSED', this.width / 2, this.height / 2);
+            this.ctx.font = '24px Arial'; this.ctx.fillText('按 P 继续', this.width / 2, this.height / 2 + 40);
         }
     }
 
-    // ==================== Game Initialization ====================
+    // ==================== Init ====================
     const canvas = document.getElementById('gameCanvas');
     const game = new Game(canvas);
-    const menuScene = new MenuScene(game);
-    game.setScene(menuScene);
+    game.setScene(new MenuScene(game));
     game.start();
-
-    // 初始化音频（需要用户交互后）
-    document.addEventListener('click', () => {
-        if (!audioManager.audioCtx) audioManager.init();
-    }, { once: true });
-    document.addEventListener('keydown', () => {
-        if (!audioManager.audioCtx) audioManager.init();
-    }, { once: true });
-
-    // 暂停功能
-    document.addEventListener('keydown', (e) => {
-        if (e.code === 'KeyP') {
-            game.togglePause();
-        }
-    });
+    document.addEventListener('click', () => { if (!audioManager.ctx) audioManager.init(); }, { once: true });
+    document.addEventListener('keydown', () => { if (!audioManager.ctx) audioManager.init(); }, { once: true });
+    document.addEventListener('keydown', e => { if (e.code === 'KeyP') game.togglePause(); });
     </script>
 </body>
 </html>
