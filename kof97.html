@@ -518,6 +518,232 @@
         }
     }
 
+    // ==================== Player Fighter ====================
+    class PlayerFighter extends Fighter {
+        constructor(x, y, facingRight, color) {
+            super(x, y, facingRight, color);
+            this.specialMoveCooldown = 0;
+        }
+
+        updateState(dt) {
+            if (this.specialMoveCooldown > 0) {
+                this.specialMoveCooldown -= dt;
+            }
+
+            // Skip input when can't act
+            if (!this.canAct()) {
+                return;
+            }
+
+            const dir = inputManager.getDirection();
+            const attack = inputManager.getAttackType();
+
+            // Check special move input
+            if (this.specialMoveCooldown <= 0) {
+                if (inputManager.checkCommand('hadouken') && attack) {
+                    this.performSpecialMove('hadouken', attack);
+                    return;
+                }
+                if (inputManager.checkCommand('shoryuken') && attack) {
+                    this.performSpecialMove('shoryuken', attack);
+                    return;
+                }
+            }
+
+            // Jump
+            if (dir.y === -1) {
+                this.velocityY = this.jumpForce;
+                this.onGround = false;
+                if (dir.x === (this.facingRight ? 1 : -1)) {
+                    this.changeState(FighterState.JUMP_FORWARD);
+                    this.velocityX = this.walkSpeed * (this.facingRight ? 1 : -1);
+                } else if (dir.x === (this.facingRight ? -1 : 1)) {
+                    this.changeState(FighterState.JUMP_BACK);
+                    this.velocityX = this.walkSpeed * (this.facingRight ? -1 : 1);
+                } else {
+                    this.changeState(FighterState.JUMP);
+                }
+                return;
+            }
+
+            // Crouch
+            if (dir.y === 1) {
+                if (attack) {
+                    this.performCrouchAttack(attack);
+                } else {
+                    this.changeState(FighterState.CROUCH);
+                }
+                return;
+            }
+
+            // Attack
+            if (attack) {
+                this.performAttack(attack);
+                return;
+            }
+
+            // Movement
+            if (dir.x !== 0) {
+                const movingForward = (dir.x === 1 && this.facingRight) ||
+                                      (dir.x === -1 && !this.facingRight);
+                if (movingForward) {
+                    this.velocityX = this.walkSpeed * dir.x;
+                    this.changeState(FighterState.WALK_FORWARD);
+                } else {
+                    this.velocityX = this.walkSpeed * dir.x * 0.7;
+                    this.changeState(FighterState.WALK_BACK);
+                }
+            } else {
+                this.velocityX = 0;
+                this.changeState(FighterState.IDLE);
+            }
+        }
+
+        performAttack(type) {
+            const attacks = {
+                'light_punch': { state: FighterState.LIGHT_PUNCH, damage: 5, duration: 0.2, hitstun: 0.2 },
+                'light_kick': { state: FighterState.LIGHT_KICK, damage: 5, duration: 0.25, hitstun: 0.2 },
+                'heavy_punch': { state: FighterState.HEAVY_PUNCH, damage: 10, duration: 0.35, hitstun: 0.3 },
+                'heavy_kick': { state: FighterState.HEAVY_KICK, damage: 10, duration: 0.4, hitstun: 0.3 }
+            };
+
+            const attackData = attacks[type];
+            if (!attackData) return;
+
+            this.changeState(attackData.state);
+            this.velocityX = 0;
+            this.attackDamage = attackData.damage;
+
+            // Set attack hitbox
+            const hitboxWidth = 40;
+            const hitboxHeight = 30;
+            const hitboxX = this.facingRight ?
+                this.x + this.width / 2 :
+                this.x - this.width / 2 - hitboxWidth;
+            const hitboxY = this.y - this.height / 2 - hitboxHeight / 2;
+
+            this.attackHitbox = {
+                x: hitboxX,
+                y: hitboxY,
+                width: hitboxWidth,
+                height: hitboxHeight,
+                duration: attackData.duration,
+                hitstun: attackData.hitstun,
+                active: true
+            };
+
+            // Recovery after attack
+            setTimeout(() => {
+                if (this.state === attackData.state) {
+                    this.changeState(FighterState.IDLE);
+                    this.attackHitbox = null;
+                }
+            }, attackData.duration * 1000);
+        }
+
+        performCrouchAttack(type) {
+            const attacks = {
+                'light_punch': { state: FighterState.CROUCH_LIGHT_PUNCH, damage: 4, duration: 0.2 },
+                'light_kick': { state: FighterState.CROUCH_LIGHT_KICK, damage: 4, duration: 0.2 },
+                'heavy_punch': { state: FighterState.CROUCH_HEAVY_PUNCH, damage: 8, duration: 0.3 },
+                'heavy_kick': { state: FighterState.CROUCH_HEAVY_KICK, damage: 8, duration: 0.35 }
+            };
+
+            const attackData = attacks[type];
+            if (!attackData) return;
+
+            this.changeState(attackData.state);
+            this.velocityX = 0;
+            this.attackDamage = attackData.damage;
+
+            const hitboxWidth = 50;
+            const hitboxHeight = 20;
+            const hitboxX = this.facingRight ?
+                this.x + this.width / 2 :
+                this.x - this.width / 2 - hitboxWidth;
+            const hitboxY = this.y - hitboxHeight;
+
+            this.attackHitbox = {
+                x: hitboxX,
+                y: hitboxY,
+                width: hitboxWidth,
+                height: hitboxHeight,
+                duration: attackData.duration,
+                active: true
+            };
+
+            setTimeout(() => {
+                if (this.state === attackData.state) {
+                    this.changeState(FighterState.CROUCH);
+                    this.attackHitbox = null;
+                }
+            }, attackData.duration * 1000);
+        }
+
+        performSpecialMove(moveName, attackType) {
+            this.specialMoveCooldown = 0.5;
+            this.changeState(FighterState.SPECIAL_MOVE);
+            this.velocityX = 0;
+
+            const isHeavy = attackType === 'heavy_punch' || attackType === 'heavy_kick';
+
+            if (moveName === 'hadouken') {
+                this.attackDamage = isHeavy ? 15 : 10;
+                const hitboxWidth = 60;
+                const hitboxHeight = 40;
+                const hitboxX = this.facingRight ?
+                    this.x + this.width / 2 :
+                    this.x - this.width / 2 - hitboxWidth;
+                const hitboxY = this.y - this.height / 2 - hitboxHeight / 2;
+
+                this.attackHitbox = {
+                    x: hitboxX,
+                    y: hitboxY,
+                    width: hitboxWidth,
+                    height: hitboxHeight,
+                    duration: 0.4,
+                    active: true,
+                    projectile: true
+                };
+
+                setTimeout(() => {
+                    if (this.state === FighterState.SPECIAL_MOVE) {
+                        this.changeState(FighterState.IDLE);
+                        this.attackHitbox = null;
+                    }
+                }, 400);
+            } else if (moveName === 'shoryuken') {
+                this.attackDamage = isHeavy ? 20 : 15;
+                this.velocityY = -800;
+                this.onGround = false;
+
+                const hitboxWidth = 50;
+                const hitboxHeight = 80;
+                const hitboxX = this.facingRight ?
+                    this.x :
+                    this.x - hitboxWidth;
+                const hitboxY = this.y - this.height - hitboxHeight;
+
+                this.attackHitbox = {
+                    x: hitboxX,
+                    y: hitboxY,
+                    width: hitboxWidth,
+                    height: hitboxHeight,
+                    duration: 0.5,
+                    active: true
+                };
+
+                setTimeout(() => {
+                    if (this.state === FighterState.SPECIAL_MOVE) {
+                        this.attackHitbox = null;
+                    }
+                }, 500);
+            }
+
+            this.energy = Math.min(this.maxEnergy, this.energy + 10);
+        }
+    }
+
     // ==================== Game Class ====================
     class Game {
         constructor(canvas) {
